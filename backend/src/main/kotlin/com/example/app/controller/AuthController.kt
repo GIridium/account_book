@@ -1,6 +1,10 @@
 package com.example.app.controller
 
 import com.example.app.dto.RegisterRequest
+import com.example.app.dto.ResendVerificationRequest
+import com.example.app.dto.VerifyEmailRequest
+import com.example.app.dto.AuthTokenResponse
+import com.example.app.dto.GenericAcceptedResponse
 import com.example.app.dto.UserResponse
 import com.example.app.service.AuthService
 import com.example.app.service.ClientIpResolver
@@ -25,4 +29,20 @@ class AuthController(
         @Valid @RequestBody request: RegisterRequest,
         servletRequest: HttpServletRequest,
     ): UserResponse = authService.register(request, clientIpResolver.resolve(servletRequest))
+
+    @PostMapping("/verify-email")
+    fun verifyEmail(
+        @Valid @RequestBody request: VerifyEmailRequest,
+        servletRequest: HttpServletRequest,
+    ): AuthTokenResponse = authService.verifyEmail(request, clientIpResolver.resolve(servletRequest))
+
+    @PostMapping("/resend-verification")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun resendVerification(
+        @Valid @RequestBody request: ResendVerificationRequest,
+        servletRequest: HttpServletRequest,
+    ): GenericAcceptedResponse {
+        authService.resendVerification(request, clientIpResolver.resolve(servletRequest))
+        return GenericAcceptedResponse()
+    }
 }

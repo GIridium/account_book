@@ -1,6 +1,9 @@
 package com.example.app.service
 
 import com.example.app.dto.RegisterRequest
+import com.example.app.dto.ResendVerificationRequest
+import com.example.app.dto.AuthTokenResponse
+import com.example.app.dto.VerifyEmailRequest
 import com.example.app.dto.UserResponse
 import com.example.app.exception.AuthException
 import com.example.app.model.AccountStatus
@@ -14,6 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.data.domain.PageRequest
 import java.time.Clock
 
 @Service
@@ -27,6 +31,7 @@ class AuthService(
     private val rateLimiter: AuthRateLimiter,
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
+    private val sessionTokenService: SessionTokenService,
 ) {
     fun register(request: RegisterRequest, clientIp: String): UserResponse {
         val usernameNormalized = normalizer.username(request.username)
@@ -74,6 +79,71 @@ class AuthService(
         return UserResponse.from(created.user)
     }
 
+    fun verifyEmail(request: VerifyEmailRequest, clientIp: String): AuthTokenResponse {
+        rateLimiter.check(AuthAction.VERIFY_CHALLENGE, null, clientIp)
+        val email = normalizer.email(request.email)
+        val result = transactionTemplate.execute {
+            val user = users.findByEmailNormalized(email) ?: return@execute VerificationResult.Invalid
+            val challenge = challenges.findCurrentForUpdate(
+                requireNotNull(user.id),
+                AuthChallengeType.EMAIL_VERIFICATION,
+                PageRequest.of(0, 1),
+            ).firstOrNull() ?: return@execute VerificationResult.Invalid
+            val now = clock.instant()
+            if (
+                user.accountStatus != AccountStatus.PENDING_VERIFICATION ||
+                challenge.consumedAt != null ||
+                !challenge.expiresAt.isAfter(now) ||
+                challenge.attemptCount >= AuthChallengeService.MAX_FAILED_ATTEMPTS
+            ) {
+                return@execute VerificationResult.Invalid
+            }
+            if (!challengeService.matches(challenge, request.code)) {
+                challenge.attemptCount += 1
+                challenges.save(challenge)
+                return@execute VerificationResult.Invalid
+            }
+
+            challenge.consumedAt = now
+            user.accountStatus = AccountStatus.ACTIVE
+            user.emailVerifiedAt = now
+            user.updatedAt = now
+            val credentials = sessionTokenService.createSession(
+                user,
+                request.deviceId,
+                request.deviceName,
+            )
+            challenges.save(challenge)
+            users.save(user)
+            VerificationResult.Success(user, credentials)
+        } ?: VerificationResult.Invalid
+
+        if (result !is VerificationResult.Success) throw invalidChallenge()
+        return sessionTokenService.response(result.user, result.credentials)
+    }
+
+    fun resendVerification(request: ResendVerificationRequest, clientIp: String) {
+        val email = normalizer.email(request.email)
+        rateLimiter.check(AuthAction.SEND_VERIFICATION, email, clientIp)
+        val pending = transactionTemplate.execute {
+            val user = users.findByEmailNormalized(email)
+                ?.takeIf { it.accountStatus == AccountStatus.PENDING_VERIFICATION }
+                ?: return@execute null
+            val now = clock.instant()
+            challenges.findCurrentForUpdate(
+                requireNotNull(user.id),
+                AuthChallengeType.EMAIL_VERIFICATION,
+                PageRequest.of(0, 100),
+            ).forEach { it.consumedAt = now }
+            val created = challengeService.create(user, AuthChallengeType.EMAIL_VERIFICATION)
+            challenges.flush()
+            PendingEmail(email, created.code)
+        }
+        if (pending != null) {
+            runCatching { emailSender.sendVerificationCode(pending.email, pending.code) }
+        }
+    }
+
     private fun validateRegistration(
         request: RegisterRequest,
         usernameNormalized: String,
@@ -104,4 +174,19 @@ class AuthService(
     )
 
     private data class Registered(val user: UserEntity, val code: String)
+    private data class PendingEmail(val email: String, val code: String)
+
+    private sealed interface VerificationResult {
+        data object Invalid : VerificationResult
+        data class Success(
+            val user: UserEntity,
+            val credentials: SessionTokenService.SessionCredentials,
+        ) : VerificationResult
+    }
+
+    private fun invalidChallenge() = AuthException(
+        HttpStatus.BAD_REQUEST,
+        "AUTH_CHALLENGE_INVALID",
+        "The authentication challenge is invalid or expired",
+    )
 }

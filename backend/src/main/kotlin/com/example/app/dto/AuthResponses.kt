@@ -3,6 +3,7 @@ package com.example.app.dto
 import com.example.app.model.AccountStatus
 import com.example.app.model.UserEntity
 import java.time.Instant
+import java.util.UUID
 
 data class UserResponse(
     val id: String,
@@ -23,3 +24,17 @@ data class UserResponse(
         )
     }
 }
+
+data class AuthTokenResponse(
+    val tokenType: String = "Bearer",
+    val accessToken: String,
+    val accessTokenExpiresInSeconds: Long,
+    val refreshToken: String,
+    val refreshTokenExpiresInSeconds: Long,
+    val sessionId: UUID,
+    val user: UserResponse,
+)
+
+data class GenericAcceptedResponse(
+    val message: String = "If the account is eligible, we will send an email",
+)
