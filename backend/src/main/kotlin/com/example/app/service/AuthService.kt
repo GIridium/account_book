@@ -5,6 +5,7 @@ import com.example.app.dto.ResendVerificationRequest
 import com.example.app.dto.AuthTokenResponse
 import com.example.app.dto.VerifyEmailRequest
 import com.example.app.dto.LoginRequest
+import com.example.app.dto.RefreshRequest
 import com.example.app.dto.UserResponse
 import com.example.app.exception.AuthException
 import com.example.app.model.AccountStatus
@@ -178,6 +179,9 @@ class AuthService(
         }
         return UserResponse.from(user)
     }
+
+    fun refresh(request: RefreshRequest, clientIp: String): AuthTokenResponse =
+        sessionTokenService.refresh(request.refreshToken, clientIp)
 
     private fun validateRegistration(
         request: RegisterRequest,

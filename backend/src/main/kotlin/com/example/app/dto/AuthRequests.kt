@@ -28,3 +28,7 @@ data class LoginRequest(
     @field:NotBlank val deviceId: String = "",
     @field:NotBlank val deviceName: String = "",
 )
+
+data class RefreshRequest(
+    @field:NotBlank val refreshToken: String = "",
+)

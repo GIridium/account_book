@@ -6,6 +6,7 @@ import com.example.app.dto.VerifyEmailRequest
 import com.example.app.dto.AuthTokenResponse
 import com.example.app.dto.GenericAcceptedResponse
 import com.example.app.dto.LoginRequest
+import com.example.app.dto.RefreshRequest
 import com.example.app.dto.UserResponse
 import com.example.app.service.AuthService
 import com.example.app.service.ClientIpResolver
@@ -56,4 +57,10 @@ class AuthController(
 
     @GetMapping("/me")
     fun me(): UserResponse = authService.me()
+
+    @PostMapping("/refresh")
+    fun refresh(
+        @Valid @RequestBody request: RefreshRequest,
+        servletRequest: HttpServletRequest,
+    ): AuthTokenResponse = authService.refresh(request, clientIpResolver.resolve(servletRequest))
 }

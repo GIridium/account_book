@@ -14,6 +14,9 @@ import java.util.UUID
 
 @Repository
 interface RefreshTokenRepository : JpaRepository<RefreshTokenEntity, UUID> {
+    @Query("SELECT token.session.id FROM RefreshTokenEntity token WHERE token.id = :id")
+    fun findSessionIdByTokenId(@Param("id") id: UUID): UUID?
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(
         """
