@@ -32,3 +32,18 @@ data class LoginRequest(
 data class RefreshRequest(
     @field:NotBlank val refreshToken: String = "",
 )
+
+data class ChangePasswordRequest(
+    @field:NotBlank val currentPassword: String = "",
+    @field:NotBlank val newPassword: String = "",
+)
+
+data class ForgotPasswordRequest(
+    @field:NotBlank val email: String = "",
+)
+
+data class ResetPasswordRequest(
+    @field:NotBlank val email: String = "",
+    @field:NotBlank @field:Pattern(regexp = "\\d{6}") val code: String = "",
+    @field:NotBlank val newPassword: String = "",
+)

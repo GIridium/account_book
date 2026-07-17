@@ -9,6 +9,7 @@ class FakeEmailSender : EmailSender {
 
     val messages = CopyOnWriteArrayList<Message>()
     @Volatile var failVerification = false
+    @Volatile var failPasswordReset = false
 
     override fun sendVerificationCode(email: String, code: String) {
         if (failVerification) throw IllegalStateException("test mail failure")
@@ -16,11 +17,13 @@ class FakeEmailSender : EmailSender {
     }
 
     override fun sendPasswordResetCode(email: String, code: String) {
+        if (failPasswordReset) throw IllegalStateException("test mail failure")
         messages += Message(email, code, Type.PASSWORD_RESET)
     }
 
     fun reset() {
         messages.clear()
         failVerification = false
+        failPasswordReset = false
     }
 }

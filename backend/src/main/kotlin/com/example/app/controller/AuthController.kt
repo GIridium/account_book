@@ -7,6 +7,10 @@ import com.example.app.dto.AuthTokenResponse
 import com.example.app.dto.GenericAcceptedResponse
 import com.example.app.dto.LoginRequest
 import com.example.app.dto.RefreshRequest
+import com.example.app.dto.ChangePasswordRequest
+import com.example.app.dto.ForgotPasswordRequest
+import com.example.app.dto.ResetPasswordRequest
+import com.example.app.service.PasswordService
 import com.example.app.dto.UserResponse
 import com.example.app.service.AuthService
 import com.example.app.service.ClientIpResolver
@@ -25,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController
 class AuthController(
     private val authService: AuthService,
     private val clientIpResolver: ClientIpResolver,
+    private val passwordService: PasswordService,
 ) {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -63,4 +68,34 @@ class AuthController(
         @Valid @RequestBody request: RefreshRequest,
         servletRequest: HttpServletRequest,
     ): AuthTokenResponse = authService.refresh(request, clientIpResolver.resolve(servletRequest))
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun logout() = passwordService.logout()
+
+    @PostMapping("/logout-all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun logoutAll() = passwordService.logoutAll()
+
+    @PostMapping("/change-password")
+    fun changePassword(
+        @Valid @RequestBody request: ChangePasswordRequest,
+    ): AuthTokenResponse = passwordService.changePassword(request)
+
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun forgotPassword(
+        @Valid @RequestBody request: ForgotPasswordRequest,
+        servletRequest: HttpServletRequest,
+    ): GenericAcceptedResponse {
+        passwordService.forgotPassword(request, clientIpResolver.resolve(servletRequest))
+        return GenericAcceptedResponse()
+    }
+
+    @PostMapping("/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun resetPassword(
+        @Valid @RequestBody request: ResetPasswordRequest,
+        servletRequest: HttpServletRequest,
+    ) = passwordService.resetPassword(request, clientIpResolver.resolve(servletRequest))
 }

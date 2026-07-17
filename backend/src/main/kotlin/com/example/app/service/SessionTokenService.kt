@@ -36,13 +36,26 @@ class SessionTokenService(
 
     fun createSession(user: UserEntity, deviceId: String, deviceName: String): SessionCredentials {
         require(deviceId.isNotBlank()) { "deviceId is required" }
+        return createSessionFromStoredDevice(
+            user,
+            sha256(deviceId.toByteArray(Charsets.UTF_8)),
+            sanitizeDeviceName(deviceName),
+        )
+    }
+
+    fun createSessionFromStoredDevice(
+        user: UserEntity,
+        deviceIdHash: ByteArray,
+        deviceName: String,
+    ): SessionCredentials {
+        require(deviceIdHash.size == 32) { "device hash is invalid" }
         val safeDeviceName = sanitizeDeviceName(deviceName)
         val now = clock.instant()
         val expiry = now.plus(SESSION_TTL)
         val session = sessions.save(
             AuthSessionEntity(
                 user = user,
-                deviceIdHash = sha256(deviceId.toByteArray(Charsets.UTF_8)),
+                deviceIdHash = deviceIdHash.copyOf(),
                 deviceName = safeDeviceName,
                 createdAt = now,
                 lastUsedAt = now,
@@ -54,6 +67,36 @@ class SessionTokenService(
             session = session,
             refreshToken = refresh.raw,
         )
+    }
+
+    fun revokeCurrentSession(userId: Long, sessionId: UUID, reason: SessionRevokeReason) {
+        transactionTemplate.executeWithoutResult {
+            val session = sessions.findByIdForUpdate(sessionId)
+            if (session != null && session.user.id == userId) {
+                revokeSession(session, reason, clock.instant())
+            }
+        }
+    }
+
+    fun revokeAllSessions(userId: Long, reason: SessionRevokeReason) {
+        transactionTemplate.executeWithoutResult {
+            revokeAllSessionsInCurrentTransaction(userId, reason, clock.instant())
+        }
+    }
+
+    fun revokeAllSessionsInCurrentTransaction(
+        userId: Long,
+        reason: SessionRevokeReason,
+        now: java.time.Instant,
+    ) {
+        sessions.findAllByUserIdForUpdate(userId).forEach { revokeSession(it, reason, now) }
+    }
+
+    fun currentDeviceForUpdate(userId: Long, sessionId: UUID): StoredDevice {
+        val session = sessions.findByIdForUpdate(sessionId)
+            ?.takeIf { it.user.id == userId }
+            ?: throw AuthException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Resource not found")
+        return StoredDevice(session.deviceIdHash.copyOf(), session.deviceName)
     }
 
     fun refresh(rawToken: String, clientIp: String): AuthTokenResponse {
@@ -201,6 +244,26 @@ class SessionTokenService(
         "Authentication renewal failed; sign in again",
     )
 
+    private fun revokeSession(
+        session: AuthSessionEntity,
+        reason: SessionRevokeReason,
+        now: java.time.Instant,
+    ) {
+        if (session.revokedAt == null) {
+            session.revokedAt = now
+            session.revokeReason = reason
+            refreshTokens.findFirstBySession_IdAndStatus(
+                session.id,
+                RefreshTokenStatus.ACTIVE,
+            )?.let { token ->
+                token.status = RefreshTokenStatus.REVOKED
+                token.revokedAt = now
+                refreshTokens.save(token)
+            }
+            sessions.save(session)
+        }
+    }
+
     data class SessionCredentials(
         val session: AuthSessionEntity,
         val refreshToken: String,
@@ -218,6 +281,7 @@ class SessionTokenService(
     }
 
     data class CleanupResult(val deletedTokens: Int, val deletedSessions: Int)
+    data class StoredDevice(val deviceIdHash: ByteArray, val deviceName: String)
 
     companion object {
         val SESSION_TTL: Duration = Duration.ofDays(30)

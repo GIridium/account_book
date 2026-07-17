@@ -17,6 +17,10 @@ interface AuthSessionRepository : JpaRepository<AuthSessionEntity, UUID> {
     fun findAllByUser_Id(userId: Long): List<AuthSessionEntity>
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT session FROM AuthSessionEntity session WHERE session.user.id = :userId ORDER BY session.createdAt")
+    fun findAllByUserIdForUpdate(@Param("userId") userId: Long): List<AuthSessionEntity>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT session FROM AuthSessionEntity session WHERE session.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): AuthSessionEntity?
 
