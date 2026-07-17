@@ -1,0 +1,251 @@
+# 后端架构 v0.1
+
+## 文档状态
+
+- 版本：v0.1
+- 适用目录：`backend/`
+- 状态：仓库规范基线
+- 目的：记录当前可验证实现、团队确定的后端规则和待审查事项
+
+本文不是登录认证、权限或 AI 功能的最终设计。未实现或未确认的内容必须保持“待设计”状态。
+
+## 当前技术栈
+
+| 类别 | 当前实现 |
+| --- | --- |
+| 语言 | Kotlin 2.0.21 |
+| 应用框架 | Spring Boot 3.3.5 |
+| Java | Java 21 toolchain |
+| 构建 | Gradle Wrapper |
+| Web | Spring MVC |
+| 数据访问 | Spring Data JPA |
+| 数据库 | PostgreSQL |
+| 数据库迁移 | Flyway |
+| 参数校验 | Jakarta Validation |
+| 测试 | JUnit 5、Spring Boot Test、MockMvc |
+
+`build.gradle.kts` 中还包含 H2 runtime 依赖，但当前 `application.yml` 的主运行配置指向 PostgreSQL。测试实际数据库选择和隔离方式需要在后端审查中进一步明确。
+
+## 为什么暂时保留 Kotlin + Spring Boot
+
+当前 Android 和后端都使用 Kotlin，后端账单、预算、健康检查、JPA 实体、Repository、Flyway migration 和集成测试已经建立。现阶段保留 Kotlin + Spring Boot 可以：
+
+- 避免在 monorepo 迁移刚完成时引入无关的框架迁移风险。
+- 复用现有实现和测试基础。
+- 继续使用 Spring 在 Web、Validation、JPA 和配置管理方面的能力。
+- 让后续审查集中在安全、数据一致性和接口契约，而不是重写技术栈。
+
+这是一项当前阶段的工程约束，不代表永远禁止评估其他方案；任何核心技术变更都必须先说明动机、成本和迁移计划。
+
+## 当前目录与分层
+
+```text
+backend/
+├── src/main/kotlin/com/example/app/
+│   ├── controller/
+│   ├── dto/
+│   ├── exception/
+│   ├── model/
+│   ├── repository/
+│   └── service/
+├── src/main/resources/
+│   ├── application.yml
+│   └── db/migration/
+├── src/test/kotlin/com/example/app/
+├── build.gradle.kts
+├── settings.gradle.kts
+└── gradlew / gradlew.bat
+```
+
+当前已有：
+
+- `HealthController`、`TransactionController`、`BudgetController`。
+- `HealthService`、`TransactionService`、`BudgetService`。
+- Bill、Budget、Category、User、SavingGoal、SharedBook 等 Entity 或模型。
+- 对应的 JPA Repository。
+- 请求 DTO 和 `GlobalExceptionHandler`。
+- Flyway `V1` 至 `V3` migration。
+- 健康检查测试和账单 CRUD 集成测试。
+
+当前不存在正式的注册、登录、Spring Security、身份认证、权限校验或 AI 后端接口。
+
+## 目标分层职责
+
+### Controller
+
+- 映射 HTTP 路径和方法。
+- 接收请求 DTO。
+- 触发 Jakarta Validation。
+- 将 Service 结果转换为合适的 HTTP 响应和状态码。
+- 不直接访问 Repository，不承载核心业务逻辑。
+
+### Service
+
+- 实现业务规则。
+- 协调多个 Repository 或外部服务。
+- 定义事务边界。
+- 根据认证上下文处理当前用户；认证完成后不得继续依赖硬编码默认用户。
+
+### Repository
+
+- 封装持久化查询和写入。
+- 使用 Spring Data JPA 或经过审查的自定义查询。
+- 不负责 HTTP 响应和接口协议。
+
+### DTO
+
+- 表达外部 API 请求或响应契约。
+- 请求模型使用 Jakarta Validation 声明输入约束。
+- 不直接把持久化 Entity 暴露为请求模型。
+- Entity 与 API 模型的边界应在后端审查中继续核对。
+
+### Entity
+
+- 映射数据库表、字段和关系。
+- 与 Flyway 管理的数据库结构保持一致。
+- 不承载客户端输入校验或 HTTP 协议职责。
+
+## API 规则
+
+- 当前 API 路径以 `/api` 开头。
+- 优先使用标准 HTTP 状态码表达结果。
+- 当前 `POST /api/transactions` 成功返回 `201 Created`。
+- 当前 `DELETE /api/transactions/{id}` 成功返回 `204 No Content`，响应不得包含 body。
+- 不机械地为所有成功结果增加统一 JSON 包装。
+- 完整统一响应格式尚未确定，不应提前写成既定规则。
+- 新增或变更 API 时必须检查 Android Retrofit 定义、后端实现、测试和文档。
+
+## 参数校验与异常
+
+- 当前请求 DTO 使用 Jakarta Validation。
+- 当前存在 `GlobalExceptionHandler`，用于部分校验和异常响应。
+- 最终错误响应字段、错误码、追踪标识和国际化方式仍需后端审查。
+- 当前 `application.yml` 开启 `server.error.include-stacktrace: always` 和 `include-message: always`，不适合作为未经审查的生产默认值。
+- 生产环境不得向客户端暴露堆栈、内部 SQL、凭据或敏感数据。
+
+## 数据库与 Flyway
+
+- PostgreSQL 是当前主数据库。
+- 数据库结构通过 `src/main/resources/db/migration/` 下的 Flyway migration 管理。
+- `spring.jpa.hibernate.ddl-auto` 当前为 `validate`，由 Hibernate 校验映射而不是自动修改 Schema。
+- 数据库结构变更应新增 migration。
+- 不得随意修改已经执行或已经共享的旧 migration。
+- `spring.flyway.validate-on-migrate` 当前为 `false`，这是后端审查项；本次不修改。
+- migration 的约束、索引、兼容性、回滚和生产执行流程仍需专项审查。
+
+## 配置、环境与秘密
+
+当前 `application.yml` 使用：
+
+```text
+DB_URL
+DB_USERNAME
+DB_PASSWORD
+```
+
+- `DB_URL` 和 `DB_USERNAME` 当前有本地默认值，`DB_PASSWORD` 无默认值。
+- `backend/.env.example` 只提供安全示例。
+- Spring Boot 当前主要读取系统环境变量；项目没有配置自动加载 `.env`。
+- `application.yml`、测试代码和仓库文档不得包含真实密码、Token 或 AI API Key。
+- 生产环境的秘密管理方式和最终部署平台尚未确定。
+
+## 开发与生产配置边界
+
+当前配置还没有形成明确的开发、测试和生产 profile 边界：
+
+- `server.error.include-stacktrace` 当前为 `always`。
+- `server.error.include-message` 当前为 `always`。
+- `spring.jpa.show-sql` 当前为 `true`。
+- Hibernate SQL 格式化当前开启。
+- Flyway `validate-on-migrate` 当前为 `false`。
+
+这些配置可辅助本地开发或审查，但生产环境需要单独确定错误输出、日志级别、SQL 日志、敏感字段脱敏、迁移校验和监控规则。本次只记录，不修改配置。
+
+## 测试数据库安全
+
+`TransactionApiTest` 中的 Flyway strategy 会执行：
+
+```text
+flyway.clean()
+flyway.migrate()
+```
+
+因此：
+
+- 后端测试必须使用独立测试数据库，例如 `account_book_test`。
+- 测试不得连接保存真实数据的开发数据库或生产数据库。
+- 在测试配置隔离完成审查前，运行测试前必须显式确认数据库目标。
+- 未来应审查测试 profile、数据库隔离和自动化环境保护措施。
+
+## 用户与认证：待设计
+
+当前数据库和代码中已有 User Entity 与 Repository，但这不等于已经实现认证。
+
+当前 `TransactionService` 和 `BudgetService` 使用硬编码用户名 `default_user`。这是原型实现，正式认证功能必须移除该假设，并从经过验证的身份上下文获取用户。
+
+以下内容仍待功能设计确认：
+
+- 注册字段与校验规则。
+- 使用用户名、邮箱还是手机号登录。
+- JWT 还是 Session。
+- Token 或会话生命周期和撤销机制。
+- 密码哈希、找回和修改流程。
+- Android 凭据保存和刷新策略。
+- 权限角色、资源所有权和共享账本授权模型。
+- 审计、限流和防滥用策略。
+
+在设计确认前不得引入未经批准的 `JWT_SECRET` 等配置，也不得宣称已有 Spring Security 或用户级权限隔离。
+
+## AI 集成：待设计
+
+AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求。AI API Key 不得进入 Android 客户端、代码仓库或普通日志。
+
+功能开发前必须确定：
+
+- AI 服务提供商、模型和可替换边界。
+- Key 的注入、轮换和权限管理。
+- 请求限流、并发、超时、重试和熔断。
+- 单用户及全局费用控制。
+- 输入输出的数据脱敏和保留期限。
+- 日志中允许记录的内容。
+- AI 生成记账操作时的用户确认、幂等和审计机制。
+
+当前 Android 的 AI 页面仅为本地模拟回复，后端没有正式 AI 接口。
+
+## 当前发现与后端审查对象
+
+以下问题在 v0.1 中只记录，不修改业务代码或现有配置：
+
+1. `backend/README.md` 的运行说明写为 JDK 17+，与实际 Java 21 toolchain 不一致。
+2. `backend/README.md` 包含旧的绝对路径 `g:\account_book\account_book\backend`。
+3. 团队记录指出 `backend/README.md` 和 `backend/DEVELOPMENT_NEXT_STEPS.md` 曾出现中文乱码；本次严格 UTF-8 检查显示两者均为有效 UTF-8 且可正常读取，当前未复现，仍保留为待确认的显示或工具链兼容问题。
+4. `backend/DEVELOPMENT_NEXT_STEPS.md` 声称测试会自动启动 PostgreSQL 容器，但当前构建文件未见 Testcontainers 依赖；测试环境机制需要核实。
+5. `application.yml` 当前始终包含详细错误堆栈和错误消息。
+6. `application.yml` 当前开启 SQL 输出。
+7. Flyway `validate-on-migrate` 当前为 `false`。
+8. `TransactionApiTest` 会执行 Flyway `clean`，存在误连重要数据库的数据删除风险。
+9. `TransactionService` 和 `BudgetService` 当前使用硬编码 `default_user`。
+10. 异常响应格式和生产环境安全策略尚未完成审查。
+
+## 后端审查清单
+
+- [ ] 核对 Controller、Service、Repository、DTO、Entity 的边界。
+- [ ] 核对 API 请求、响应、状态码与 Android Retrofit 契约。
+- [ ] 核对 Entity 与 Flyway Schema、约束和索引。
+- [ ] 建立安全隔离的测试数据库和 test profile。
+- [ ] 审查 Flyway `clean` 防护与 migration 校验策略。
+- [ ] 区分开发、测试、生产配置。
+- [ ] 关闭或限制生产环境堆栈、错误详情和 SQL 输出。
+- [ ] 确定统一的异常响应规则，但避免无必要的成功响应包装。
+- [ ] 设计注册、登录、认证和权限模型。
+- [ ] 移除硬编码默认用户。
+- [ ] 设计 AI 服务边界、秘密管理和成本安全措施。
+- [ ] 补充完整 API 文档。
+
+## 文档更新规则
+
+- 代码、配置或行为变化后，应更新本文中的“当前实现”。
+- 团队确定新的约束后，应更新“目标规则”。
+- 未决事项在设计确认前必须保留“待设计”标记。
+- API 契约变化时同步更新 Android、后端测试、根 README 和总体架构文档。
+- 文档与代码冲突时先报告差异，以可验证代码和运行结果为当前事实，不得通过文档掩盖实现问题。
