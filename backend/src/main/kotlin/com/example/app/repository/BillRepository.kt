@@ -3,12 +3,30 @@ package com.example.app.repository
 import com.example.app.model.BillEntity
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
 
 @Repository
 interface BillRepository : JpaRepository<BillEntity, Long> {
-    // Used to list all bills, ordering by date desc
-    @Query("SELECT b FROM BillEntity b LEFT JOIN FETCH b.category LEFT JOIN FETCH b.user ORDER BY b.billDate DESC")
-    fun findAllWithDetails(): List<BillEntity>
+    @Query(
+        """
+        SELECT b FROM BillEntity b
+        LEFT JOIN FETCH b.category
+        WHERE b.user.id = :userId
+        ORDER BY b.billDate DESC
+        """
+    )
+    fun findAllWithDetailsByUserId(@Param("userId") userId: Long): List<BillEntity>
+
+    @Query(
+        """
+        SELECT b FROM BillEntity b
+        LEFT JOIN FETCH b.category
+        WHERE b.id = :id AND b.user.id = :userId
+        """
+    )
+    fun findByIdAndUserId(@Param("id") id: Long, @Param("userId") userId: Long): BillEntity?
+
+    fun existsByIdAndUser_Id(id: Long, userId: Long): Boolean
 }
 

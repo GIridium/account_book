@@ -5,7 +5,8 @@ import com.example.app.model.Budget
 import com.example.app.model.BudgetEntity
 import com.example.app.model.UserEntity
 import com.example.app.repository.BudgetRepository
-import com.example.app.repository.UserRepository
+import com.example.app.security.CurrentUserProvider
+import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -14,59 +15,40 @@ import java.time.Instant
 @Service
 class BudgetService(
     private val budgetRepository: BudgetRepository,
-    private val userRepository: UserRepository
+    private val currentUserProvider: CurrentUserProvider,
+    private val entityManager: EntityManager,
 ) {
-
-    // Ideally this should be retrieved from SecurityContext
-    // Using simple approach as requested to follow existing pattern from TransactionService
-    private val defaultUsername = "default_user"
-
-    private fun getDefaultUser(): UserEntity {
-        return userRepository.findByUsername(defaultUsername)
-            ?: throw IllegalStateException("Default user not found. Please ensure application is initialized.")
-    }
-
     @Transactional(readOnly = true)
-    fun getAllBudgets(): List<Budget> {
-        val user = getDefaultUser()
-        return budgetRepository.findByUser(user).map {
-            Budget(
-                category = it.categoryName,
-                limit = it.limitAmount,
-                spent = BigDecimal.ZERO // Frontend calculates spent
-            )
+    fun getAllBudgets(): List<Budget> =
+        budgetRepository.findByUser_Id(currentUserProvider.currentUserId()).map {
+            Budget(it.categoryName, it.limitAmount, BigDecimal.ZERO)
         }
-    }
 
     @Transactional
     fun setBudget(req: SetBudgetRequest): Budget {
-        val user = getDefaultUser()
-        val existing = budgetRepository.findByUserAndCategoryName(user, req.category)
-
+        val userId = currentUserProvider.currentUserId()
+        val existing = budgetRepository.findByUser_IdAndCategoryName(userId, req.category)
         val entity = if (existing.isPresent) {
-            val budget = existing.get()
-            budget.limitAmount = req.limit
-            budget.updatedAt = Instant.now()
-            budget
+            existing.get().apply {
+                limitAmount = req.limit
+                updatedAt = Instant.now()
+            }
         } else {
             BudgetEntity(
                 categoryName = req.category,
                 limitAmount = req.limit,
-                user = user
+                user = entityManager.getReference(UserEntity::class.java, userId),
             )
         }
-
         val saved = budgetRepository.save(entity)
         return Budget(saved.categoryName, saved.limitAmount)
     }
 
     @Transactional
     fun deleteBudget(category: String) {
-        val user = getDefaultUser()
-        val existing = budgetRepository.findByUserAndCategoryName(user, category)
-        if (existing.isPresent) {
-            budgetRepository.delete(existing.get())
-        }
+        budgetRepository.deleteByUser_IdAndCategoryName(
+            currentUserProvider.currentUserId(),
+            category,
+        )
     }
 }
-
