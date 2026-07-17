@@ -1,0 +1,38 @@
+services:
+  postgres-dev:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_DB: account_book
+      POSTGRES_USER: account_book_dev
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_PASSWORD:?请在根目录 .env 中设置开发数据库密码}
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U account_book_dev -d account_book"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  postgres-test:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:15433:5432"
+    environment:
+      POSTGRES_DB: account_book_test
+      POSTGRES_USER: account_book_test
+      POSTGRES_PASSWORD: ${POSTGRES_TEST_PASSWORD:?请在根目录 .env 中设置测试数据库密码}
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U account_book_test -d account_book_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  postgres_dev_data:
+  postgres_test_data:
