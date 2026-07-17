@@ -37,6 +37,7 @@ interface RefreshTokenRepository : JpaRepository<RefreshTokenEntity, UUID> {
     fun findAllBySession_IdOrderByCreatedAtAsc(sessionId: UUID): List<RefreshTokenEntity>
 
     fun existsBySession_Id(sessionId: UUID): Boolean
+    fun existsByReplacedBy_Id(tokenId: UUID): Boolean
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(

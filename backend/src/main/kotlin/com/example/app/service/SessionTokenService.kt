@@ -15,6 +15,7 @@ import com.example.app.security.JwtTokenService
 import org.springframework.stereotype.Service
 import org.springframework.http.HttpStatus
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.data.domain.PageRequest
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
@@ -113,6 +114,33 @@ class SessionTokenService(
         return response(result.user, result.credentials)
     }
 
+    fun cleanupExpiredAuthenticationState(batchSize: Int = 100): CleanupResult {
+        require(batchSize in 1..1000) { "cleanup batch size is invalid" }
+        return requireNotNull(transactionTemplate.execute {
+            val now = clock.instant()
+            var deletedTokens = 0
+            refreshTokens.findExpiredForCleanup(now, PageRequest.of(0, batchSize))
+                .forEach { token ->
+                    if (!refreshTokens.existsByReplacedBy_Id(token.id)) {
+                        refreshTokens.delete(token)
+                        refreshTokens.flush()
+                        deletedTokens += 1
+                    }
+                }
+
+            var deletedSessions = 0
+            sessions.findCleanupCandidates(now, PageRequest.of(0, batchSize))
+                .forEach { session ->
+                    if (!refreshTokens.existsBySession_Id(session.id)) {
+                        sessions.delete(session)
+                        sessions.flush()
+                        deletedSessions += 1
+                    }
+                }
+            CleanupResult(deletedTokens, deletedSessions)
+        })
+    }
+
     fun response(user: UserEntity, credentials: SessionCredentials): AuthTokenResponse {
         val access = jwtTokens.issueAccessToken(requireNotNull(user.id), credentials.session.id)
         return AuthTokenResponse(
@@ -188,6 +216,8 @@ class SessionTokenService(
             val credentials: SessionCredentials,
         ) : RefreshResult
     }
+
+    data class CleanupResult(val deletedTokens: Int, val deletedSessions: Int)
 
     companion object {
         val SESSION_TTL: Duration = Duration.ofDays(30)
