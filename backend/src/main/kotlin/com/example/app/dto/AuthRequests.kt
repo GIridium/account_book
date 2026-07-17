@@ -21,3 +21,10 @@ data class VerifyEmailRequest(
 data class ResendVerificationRequest(
     @field:NotBlank val email: String = "",
 )
+
+data class LoginRequest(
+    @field:NotBlank val identifier: String = "",
+    @field:NotBlank val password: String = "",
+    @field:NotBlank val deviceId: String = "",
+    @field:NotBlank val deviceName: String = "",
+)

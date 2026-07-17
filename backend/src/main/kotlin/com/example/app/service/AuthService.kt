@@ -4,6 +4,7 @@ import com.example.app.dto.RegisterRequest
 import com.example.app.dto.ResendVerificationRequest
 import com.example.app.dto.AuthTokenResponse
 import com.example.app.dto.VerifyEmailRequest
+import com.example.app.dto.LoginRequest
 import com.example.app.dto.UserResponse
 import com.example.app.exception.AuthException
 import com.example.app.model.AccountStatus
@@ -12,6 +13,7 @@ import com.example.app.model.UserEntity
 import com.example.app.repository.AuthChallengeRepository
 import com.example.app.repository.UserRepository
 import com.example.app.security.PasswordHasher
+import com.example.app.security.CurrentUserProvider
 import jakarta.mail.internet.InternetAddress
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
@@ -32,7 +34,9 @@ class AuthService(
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
     private val sessionTokenService: SessionTokenService,
+    private val currentUserProvider: CurrentUserProvider,
 ) {
+    private val dummyPasswordHash = passwordHasher.hash("dummy authentication password")
     fun register(request: RegisterRequest, clientIp: String): UserResponse {
         val usernameNormalized = normalizer.username(request.username)
         val emailNormalized = normalizer.email(request.email)
@@ -144,6 +148,37 @@ class AuthService(
         }
     }
 
+    fun login(request: LoginRequest, clientIp: String): AuthTokenResponse {
+        val identifier = normalizer.loginIdentifier(request.identifier)
+        rateLimiter.check(AuthAction.LOGIN, identifier.value, clientIp)
+        if (!validPasswordLength(request.password)) throw invalidCredentials()
+
+        val user = if (identifier.email) {
+            users.findByEmailNormalized(identifier.value)
+        } else {
+            users.findByUsernameNormalized(identifier.value)
+        }
+        val passwordMatches = passwordHasher.matches(
+            request.password,
+            user?.passwordHash ?: dummyPasswordHash,
+        )
+        if (!passwordMatches || user?.accountStatus != AccountStatus.ACTIVE) {
+            throw invalidCredentials()
+        }
+        val credentials = requireNotNull(transactionTemplate.execute {
+            sessionTokenService.createSession(user, request.deviceId, request.deviceName)
+        })
+        return sessionTokenService.response(user, credentials)
+    }
+
+    fun me(): UserResponse {
+        val userId = currentUserProvider.currentUserId()
+        val user = users.findById(userId).orElseThrow {
+            AuthException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Resource not found")
+        }
+        return UserResponse.from(user)
+    }
+
     private fun validateRegistration(
         request: RegisterRequest,
         usernameNormalized: String,
@@ -167,6 +202,11 @@ class AuthService(
         require(count in min..max) { "$field length is invalid" }
     }
 
+    private fun validPasswordLength(value: String): Boolean {
+        val count = value.codePointCount(0, value.length)
+        return count in 10..128
+    }
+
     private fun identifierConflict() = AuthException(
         HttpStatus.CONFLICT,
         "AUTH_IDENTIFIER_CONFLICT",
@@ -188,5 +228,11 @@ class AuthService(
         HttpStatus.BAD_REQUEST,
         "AUTH_CHALLENGE_INVALID",
         "The authentication challenge is invalid or expired",
+    )
+
+    private fun invalidCredentials() = AuthException(
+        HttpStatus.UNAUTHORIZED,
+        "AUTH_INVALID_CREDENTIALS",
+        "Invalid identifier or password",
     )
 }

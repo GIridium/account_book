@@ -5,6 +5,7 @@ import com.example.app.dto.ResendVerificationRequest
 import com.example.app.dto.VerifyEmailRequest
 import com.example.app.dto.AuthTokenResponse
 import com.example.app.dto.GenericAcceptedResponse
+import com.example.app.dto.LoginRequest
 import com.example.app.dto.UserResponse
 import com.example.app.service.AuthService
 import com.example.app.service.ClientIpResolver
@@ -12,6 +13,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
@@ -45,4 +47,13 @@ class AuthController(
         authService.resendVerification(request, clientIpResolver.resolve(servletRequest))
         return GenericAcceptedResponse()
     }
+
+    @PostMapping("/login")
+    fun login(
+        @Valid @RequestBody request: LoginRequest,
+        servletRequest: HttpServletRequest,
+    ): AuthTokenResponse = authService.login(request, clientIpResolver.resolve(servletRequest))
+
+    @GetMapping("/me")
+    fun me(): UserResponse = authService.me()
 }
