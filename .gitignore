@@ -1,15 +1,23 @@
+# IntelliJ IDEA / Android Studio
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+
+# Gradle
+.gradle/
+**/build/
+
+# Android local configuration
 local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+**/application-local.yml
+
+# Operating system
+.DS_Store
+Thumbs.db
