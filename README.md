@@ -1,6 +1,6 @@
 # Account Book Monorepo
 
-这是一个采用 Kotlin 技术栈的记账应用单仓库，包含 Android 客户端和 Spring Boot 后端服务。当前仓库已完成前后端 monorepo 迁移，现阶段重点是稳定现有记账能力，并为后端审查、用户认证和 AI 功能设计建立规范基础。
+这是一个采用 Kotlin 技术栈的记账应用单仓库，包含 Android 客户端和 Spring Boot 后端服务。后端认证、Token 生命周期、基础限流和业务数据用户隔离已经实现；Android 认证接入与 AI 功能仍在后续阶段。
 
 ## 当前开发状态
 
@@ -13,15 +13,17 @@
 - `GET /api/health` 返回 `HTTP 200 OK`。
 - `DELETE /api/transactions/{id}` 成功时返回 `HTTP 204 No Content`。
 - 后端错误响应使用稳定 DTO，HTTP 500 不返回内部异常消息；默认关闭堆栈和 SQL 输出。
+- 后端提供 11 个 `/api/auth` 端点，使用 Argon2id、15 分钟 RS256 Access Token、30 天滑动 Session 和严格轮换的不透明 Refresh Token。
+- 邮箱验证成功自动登录；密码重置成功不自动登录。Transaction、Budget、Category 查询按 JWT `sub` 隔离。
 
 ### 尚未完成
 
-- 正式用户注册、登录、身份认证和权限校验。
+- Android 客户端认证接入与凭据安全存储。
 - AI 服务集成。
 - 完整 API 文档。
 - 面向生产环境的配置、日志、安全和部署方案。
 
-这些未完成功能的具体方案仍需设计确认。当前不得假定已经采用 JWT、Session、特定登录标识、特定 AI 提供商、最终角色体系或部署平台。
+共享账本授权、Android 认证接入、AI 提供商、最终角色体系和生产部署平台仍需后续设计确认。
 
 ## 仓库结构
 
@@ -207,7 +209,7 @@ DB_PASSWORD
 - `backend/.env.example` 只能保存变量名和安全占位值。
 - Android 客户端不得直接连接 PostgreSQL。
 - AI 功能原则上应由后端调用外部 AI 服务，密钥不得保存在 Android 客户端。
-- 当前后端仍有原型阶段的硬编码默认用户，不代表已经实现身份认证。
+- 历史 `default_user` 只保留为不可登录 LEGACY 数据主体；发布前必须完成 `LEGACY_DEFAULT_USER_REMOVAL` 数据处置门禁。
 - 默认配置不向 HTTP 响应暴露堆栈或内部异常消息，也不输出 Hibernate SQL；服务端异常日志不得主动记录请求体、Header、query string、密码、Token 或完整 JDBC URL。
 
 ## 文档索引

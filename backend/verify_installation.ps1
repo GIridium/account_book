@@ -1,54 +1,21 @@
 $baseUrl = "http://localhost:8080/api"
+$accessToken = $env:ACCESS_TOKEN
 
 Write-Host "Checking Backend Health..."
-try {
-    $health = Invoke-RestMethod -Method Get -Uri "$baseUrl/health"
-    Write-Host "Health Check Passed: $health" -ForegroundColor Green
-} catch {
-    Write-Host "Error: Service is not running on port 8080. Please run 'gradlew bootRun' first." -ForegroundColor Red
-    exit
+$health = Invoke-RestMethod -Method Get -Uri "$baseUrl/health"
+Write-Host "Health Check Passed: $($health.status)" -ForegroundColor Green
+
+if ([string]::IsNullOrWhiteSpace($accessToken)) {
+    Write-Host "Set ACCESS_TOKEN manually to verify protected APIs; no credential is embedded in this script." -ForegroundColor Yellow
+    exit 0
 }
 
-Write-Host "`nTesting Database Write (Create Transaction)..."
-$body = @{
-    amount = 100.50
-    category = "TestCategory"
-    note = "Persistence Test Entry"
-    date = (Get-Date).ToString("yyyy-MM-dd")
-} | ConvertTo-Json
+$headers = @{ Authorization = "Bearer $accessToken" }
+Write-Host "Checking authenticated user..."
+$me = Invoke-RestMethod -Method Get -Uri "$baseUrl/auth/me" -Headers $headers
+Write-Host "Authenticated user ID: $($me.id)" -ForegroundColor Green
 
-try {
-    $tx = Invoke-RestMethod -Method Post -Uri "$baseUrl/transactions" -ContentType "application/json" -Body $body
-    Write-Host "Success! Created Transaction ID: $($tx.id)" -ForegroundColor Green
-} catch {
-    Write-Host "Failed to create transaction. Check database connection." -ForegroundColor Red
-    Write-Host $_
-    exit
-}
-
-Write-Host "`nTesting Database Read (List Transactions)..."
-try {
-    $list = Invoke-RestMethod -Method Get -Uri "$baseUrl/transactions"
-    $found = $list | Where-Object { $_.id -eq $tx.id }
-
-    if ($found) {
-        Write-Host "Success! Found the transaction we just created." -ForegroundColor Green
-        Write-Host "ID: $($found.id)"
-        Write-Host "Amount: $($found.amount)"
-        Write-Host "Note: $($found.note)"
-    } else {
-        Write-Host "Error: Created transaction was not found in the list!" -ForegroundColor Red
-    }
-} catch {
-    Write-Host "Failed to retrieve transactions." -ForegroundColor Red
-    Write-Host $_
-}
-
-Write-Host "`n---------------------------------------------------"
-Write-Host "To verify persistence:"
-Write-Host "1. Stop the backend server (Ctrl+C)"
-Write-Host "2. Restart the backend server (gradlew bootRun)"
-Write-Host "3. Run this script again (or check via browser/curl)"
-Write-Host "4. You should see the previous transaction(s) still listed."
-Write-Host "---------------------------------------------------"
-
+Write-Host "Checking protected transaction and budget reads..."
+$transactions = Invoke-RestMethod -Method Get -Uri "$baseUrl/transactions" -Headers $headers
+$budgets = Invoke-RestMethod -Method Get -Uri "$baseUrl/budgets" -Headers $headers
+Write-Host "Protected API checks passed. Transactions=$($transactions.Count), Budgets=$($budgets.Count)" -ForegroundColor Green

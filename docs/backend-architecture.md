@@ -7,7 +7,7 @@
 - 状态：仓库规范基线
 - 目的：记录当前可验证实现、团队确定的后端规则和待审查事项
 
-本文不是登录认证、权限或 AI 功能的最终设计。未实现或未确认的内容必须保持“待设计”状态。
+后端认证以已确认的 v2.1 设计文档为准；本文记录实际实现架构。Android 认证、共享账本授权与 AI 未实现内容仍保持待设计状态。
 
 ## 当前技术栈
 
@@ -64,10 +64,10 @@ backend/
 - Bill、Budget、Category、User、SavingGoal、SharedBook 等 Entity 或模型。
 - 对应的 JPA Repository。
 - 请求 DTO、类型明确的 `ApiErrorResponse` 和 `GlobalExceptionHandler`。
-- Flyway `V1` 至 `V3` migration。
-- 健康检查测试和账单 CRUD 集成测试。
+- Flyway `V1` 至 `V4` migration。
+- 认证、Refresh 并发、限流并发、用户隔离、健康检查和业务回归测试。
 
-当前不存在正式的注册、登录、Spring Security、身份认证、权限校验或 AI 后端接口。
+当前已实现注册、登录、Spring Security、Token/Session、密码流程与业务所有权隔离；AI 后端接口、Android 认证接入和共享账本授权尚未实现。
 
 ## 目标分层职责
 
@@ -84,7 +84,7 @@ backend/
 - 实现业务规则。
 - 协调多个 Repository 或外部服务。
 - 定义事务边界。
-- 根据认证上下文处理当前用户；认证完成后不得继续依赖硬编码默认用户。
+- 根据认证上下文处理当前用户；业务运行时不得依赖硬编码默认用户。
 
 ### Repository
 
@@ -179,24 +179,16 @@ DB_PASSWORD
 
 本地 `postgres-test` 使用 PostgreSQL 16、`127.0.0.1:15433` 和独立 `postgres_test_data` volume；它不与 `postgres-dev` 共享数据库、用户或 volume。测试不会自动启动容器，也不会自动删除数据库或 volume。
 
-## 用户与认证：待设计
+## 用户与认证：已实现后端边界
 
-当前数据库和代码中已有 User Entity 与 Repository，但这不等于已经实现认证。
-
-当前 `TransactionService` 和 `BudgetService` 使用硬编码用户名 `default_user`。这是原型实现，正式认证功能必须移除该假设，并从经过验证的身份上下文获取用户。
-
-以下内容仍待功能设计确认：
-
-- 注册字段与校验规则。
-- 使用用户名、邮箱还是手机号登录。
-- JWT 还是 Session。
-- Token 或会话生命周期和撤销机制。
-- 密码哈希、找回和修改流程。
-- Android 凭据保存和刷新策略。
-- 权限角色、资源所有权和共享账本授权模型。
-- 审计、限流和防滥用策略。
-
-在设计确认前不得引入未经批准的 `JWT_SECRET` 等配置，也不得宣称已有 Spring Security 或用户级权限隔离。
+- 注册使用用户名、邮箱和 Argon2id 密码；邮箱验证成功创建 Session 并自动登录。
+- Access Token 为固定 RS256、15 分钟的无状态 JWT。普通业务请求只验证签名和 Claims，不查询 Session、Refresh Token、用户状态或 tokenVersion。
+- PostgreSQL Session 为 30 天滑动有效期；不透明 Refresh Token 只存 secret SHA-256，严格轮换并对 USED 重放撤销 Session。
+- 修改密码撤销旧 Session 并为当前设备创建新 Session；密码重置撤销全部 Session 且不自动登录。
+- PostgreSQL 对 email/identifier/Session 与 IP 实施双维度限流；验证码五次失败由 challenge 状态保证。
+- Transaction、Budget、Category 把 `sub=userId` 下推到 Repository；跨用户与不存在统一 404。
+- `default_user` 只保留为不可登录 LEGACY 历史主体。发布门禁为 `LEGACY_DEFAULT_USER_REMOVAL`。
+- Android 凭据保存与刷新、共享账本授权和最终角色体系仍待后续阶段。
 
 ## AI 集成：待设计
 
@@ -219,7 +211,7 @@ AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求�
 以下问题在 v0.1 中继续记录，不在本阶段扩展业务范围：
 
 1. 团队记录指出 `backend/README.md` 和 `backend/DEVELOPMENT_NEXT_STEPS.md` 曾出现中文乱码；严格 UTF-8 检查显示两者均为有效 UTF-8 且可正常读取，当前未复现，仍保留为显示或工具链兼容观察项。
-2. `TransactionService` 和 `BudgetService` 当前使用硬编码 `default_user`，留到认证阶段统一替换。
+2. `TransactionService` 和 `BudgetService` 已使用 JWT `sub` 下推所有权查询；历史 `default_user` 不再是运行时主体。
 3. 完整生产 profile、日志平台、监控和秘密管理方案尚未设计。
 4. 错误响应的追踪标识和国际化方式尚未设计。
 
@@ -235,8 +227,8 @@ AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求�
 - [ ] 区分开发、测试、生产配置。
 - [x] 默认关闭 HTTP 堆栈、内部错误详情和 SQL 输出。
 - [x] 使用类型明确的错误 DTO，同时保持成功响应不包装。
-- [ ] 设计注册、登录、认证和权限模型。
-- [ ] 移除硬编码默认用户。
+- [x] 按 v2.1 设计实现注册、登录、Token、Session、密码流程和限流。
+- [x] 移除业务运行时硬编码默认用户并实现用户级数据隔离。
 - [ ] 设计 AI 服务边界、秘密管理和成本安全措施。
 - [ ] 补充完整 API 文档。
 

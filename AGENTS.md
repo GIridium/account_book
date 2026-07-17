@@ -12,4 +12,5 @@
 - 不得未经说明更换 Kotlin、Jetpack Compose、Room、Retrofit、Spring Boot、PostgreSQL、Flyway 等核心技术路线。
 - 不得擅自执行 `git commit`、`git push`、分支合并、分支删除或其他发布动作。
 - 文档、代码和实际行为不一致时，先报告差异；当前事实以可验证的代码和运行结果为准。
-- 规划中的登录认证、权限和 AI 功能不得写成已经实现。
+- 后端认证实现以 `docs/superpowers/specs/2026-07-18-backend-authentication-design.md` v2.1 为安全与产品依据；Android 认证接入和 AI 功能不得写成已经实现。
+- 认证数据库测试只能使用 `postgres-test` 与 `TEST_DB_*`；邮件测试只能使用 Fake/mock，不得连接真实 SMTP。

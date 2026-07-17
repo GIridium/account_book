@@ -44,7 +44,8 @@
 
 ## 登录认证与 AI
 
-- 登录注册、身份认证和权限功能开发前，必须先完成对应功能设计。
-- 不得提前假定 JWT、Session、登录标识、Token 生命周期或最终角色体系。
+- 后端登录注册、身份认证、Token 与数据隔离以已确认的 v2.1 设计 `docs/superpowers/specs/2026-07-18-backend-authentication-design.md` 为依据，不得擅自改变安全语义。
+- Access Token 保持 15 分钟无状态 RS256；普通业务请求不得查询 Session、Refresh Token、用户状态或 tokenVersion。
+- Session/Refresh Token、PostgreSQL 限流与验证码测试只能连接 `postgres-test`；禁止 `flyway.clean()`、真实 SMTP、Redis 过渡实现和修改 V1–V3。
 - AI 功能开发前必须确定服务边界、密钥管理、限流、超时、费用控制、数据脱敏和日志规则。
 - 不得在 Android 客户端或仓库配置中保存 AI API Key。
