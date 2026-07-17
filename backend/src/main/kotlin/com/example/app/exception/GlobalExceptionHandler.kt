@@ -5,6 +5,7 @@ import com.example.app.dto.FieldValidationError
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
+import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -28,6 +29,21 @@ class GlobalExceptionHandler {
             fieldErrors = emptyList(),
         )
         return ResponseEntity(body, ex.status)
+    }
+
+    @ExceptionHandler(RateLimitException::class)
+    fun handleRateLimitException(ex: RateLimitException): ResponseEntity<ApiErrorResponse> {
+        val body = ApiErrorResponse(
+            timestamp = Instant.now(),
+            status = HttpStatus.TOO_MANY_REQUESTS.value(),
+            code = "AUTH_RATE_LIMITED",
+            error = HttpStatus.TOO_MANY_REQUESTS.reasonPhrase,
+            message = "Too many requests",
+            fieldErrors = emptyList(),
+        )
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, ex.retryAfterSeconds.toString())
+            .body(body)
     }
 
     @ExceptionHandler(ResponseStatusException::class)

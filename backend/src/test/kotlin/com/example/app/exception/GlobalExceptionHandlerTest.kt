@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.bind.annotation.GetMapping
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.http.HttpStatus
+import org.springframework.http.HttpHeaders
 
 @WebMvcTest(controllers = [ErrorHandlingTestController::class])
 @AutoConfigureMockMvc(addFilters = false)
@@ -93,6 +95,15 @@ class GlobalExceptionHandlerTest {
         assertTrue(output.all.contains("IllegalStateException"))
     }
 
+    @Test
+    fun `rate limit error returns generic 429 and integer retry after`() {
+        mockMvc.perform(get("/test/error-handling/rate-limit"))
+            .andExpect(status().isTooManyRequests)
+            .andExpect(jsonPath("$.code").value("AUTH_RATE_LIMITED"))
+            .andExpect(jsonPath("$.message").value("Too many requests"))
+            .andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"))
+    }
+
     private companion object {
         const val INTERNAL_DETAIL = "internal persistence detail that must not reach the client"
     }
@@ -115,6 +126,9 @@ internal class ErrorHandlingTestController {
         throw IllegalStateException(
             "internal persistence detail that must not reach the client"
         )
+
+    @GetMapping("/rate-limit")
+    fun rateLimit(): Nothing = throw RateLimitException(60)
 }
 
 internal data class ErrorHandlingTestRequest(

@@ -1,6 +1,7 @@
 package com.example.app.support
 
 import com.example.app.security.JwtKeyMaterial
+import com.example.app.service.AuthRateLimiter
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
@@ -22,4 +23,8 @@ class TestAuthConfiguration {
             publicKeys = mapOf("test-key" to pair.public as RSAPublicKey),
         )
     }
+
+    @Bean
+    @Primary
+    fun testAuthRateLimiter(): AuthRateLimiter = TestAuthRateLimiter()
 }
