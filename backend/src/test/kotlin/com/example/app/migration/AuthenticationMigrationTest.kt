@@ -78,6 +78,63 @@ class AuthenticationMigrationTest {
     }
 
     @Test
+    fun `V4 rejects active user without verified email`() = withSchema { context ->
+        context.flyway().migrate()
+
+        context.withConnection { connection ->
+            assertThrows(SQLException::class.java) {
+                insertUserWithState(
+                    connection = connection,
+                    username = "Alice",
+                    usernameNormalized = "alice",
+                    email = "alice@example.com",
+                    emailNormalized = "alice@example.com",
+                    accountStatus = "ACTIVE",
+                    emailVerifiedAt = null,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `V4 rejects username containing at sign`() = withSchema { context ->
+        context.flyway().migrate()
+
+        context.withConnection { connection ->
+            assertThrows(SQLException::class.java) {
+                insertUserWithState(
+                    connection = connection,
+                    username = "alice@example.com",
+                    usernameNormalized = "alice@example.com",
+                    email = "alice@example.com",
+                    emailNormalized = "alice@example.com",
+                    accountStatus = "PENDING_VERIFICATION",
+                    emailVerifiedAt = null,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `V4 rejects non legacy user without email`() = withSchema { context ->
+        context.flyway().migrate()
+
+        context.withConnection { connection ->
+            assertThrows(SQLException::class.java) {
+                insertUserWithState(
+                    connection = connection,
+                    username = "Alice",
+                    usernameNormalized = "alice",
+                    email = null,
+                    emailNormalized = null,
+                    accountStatus = "PENDING_VERIFICATION",
+                    emailVerifiedAt = null,
+                )
+            }
+        }
+    }
+
+    @Test
     fun `V4 allows only one active refresh token per session`() = withSchema { context ->
         context.flyway().migrate()
 
@@ -190,24 +247,44 @@ class AuthenticationMigrationTest {
         username: String,
         usernameNormalized: String,
         emailNormalized: String,
+    ): Long = insertUserWithState(
+        connection = connection,
+        username = username,
+        usernameNormalized = usernameNormalized,
+        email = emailNormalized,
+        emailNormalized = emailNormalized,
+        accountStatus = "PENDING_VERIFICATION",
+        emailVerifiedAt = null,
+    )
+
+    private fun insertUserWithState(
+        connection: Connection,
+        username: String,
+        usernameNormalized: String,
+        email: String?,
+        emailNormalized: String?,
+        accountStatus: String,
+        emailVerifiedAt: Instant?,
     ): Long =
         connection.prepareStatement(
             """
             INSERT INTO users (
                 username, username_normalized, email, email_normalized,
-                password_hash, nickname, account_status,
+                password_hash, nickname, account_status, email_verified_at,
                 password_changed_at, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, 'argon2id-hash', ?, 'PENDING_VERIFICATION',
+            VALUES (?, ?, ?, ?, 'argon2id-hash', ?, ?, ?,
                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             RETURNING id
             """.trimIndent()
         ).use { statement ->
             statement.setString(1, username)
             statement.setString(2, usernameNormalized)
-            statement.setString(3, emailNormalized)
+            statement.setString(3, email)
             statement.setString(4, emailNormalized)
             statement.setString(5, username)
+            statement.setString(6, accountStatus)
+            statement.setObject(7, emailVerifiedAt)
             statement.executeQuery().use { result ->
                 result.next()
                 result.getLong(1)
