@@ -78,7 +78,13 @@ class FlywaySchemaTestSupport(
                 connection.createStatement().use { statement ->
                     statement.execute("""SET search_path TO "$schema"""")
                 }
-                block(connection)
+                try {
+                    block(connection)
+                } finally {
+                    connection.createStatement().use { statement ->
+                        statement.execute("RESET search_path")
+                    }
+                }
             }
     }
 
