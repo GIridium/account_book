@@ -35,8 +35,8 @@ class TransactionController(
     }
 
     @DeleteMapping("/{id}")
-    fun delete(@PathVariable id: Long): ResponseEntity<Map<String, String>> {
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(@PathVariable id: Long) {
         service.delete(id)
-        return ResponseEntity.ok(mapOf("message" to "Transaction deleted successfully"))
     }
 }
