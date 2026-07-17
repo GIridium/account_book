@@ -7,6 +7,9 @@ spring:
   flyway:
     enabled: true
     clean-disabled: true
+  mail:
+    host: localhost
+    port: 2525
 
 auth:
   jwt-issuer: https://issuer.test

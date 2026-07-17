@@ -94,6 +94,19 @@ class GlobalExceptionHandler {
         return ResponseEntity(body, HttpStatus.BAD_REQUEST)
     }
 
+    @ExceptionHandler(IllegalArgumentException::class)
+    fun handleInvalidArgument(): ResponseEntity<ApiErrorResponse> {
+        val body = ApiErrorResponse(
+            timestamp = Instant.now(),
+            status = HttpStatus.BAD_REQUEST.value(),
+            code = "VALIDATION_FAILED",
+            error = HttpStatus.BAD_REQUEST.reasonPhrase,
+            message = "Request validation failed",
+            fieldErrors = emptyList(),
+        )
+        return ResponseEntity(body, HttpStatus.BAD_REQUEST)
+    }
+
     @ExceptionHandler(Exception::class)
     fun handleGeneralException(
         ex: Exception,

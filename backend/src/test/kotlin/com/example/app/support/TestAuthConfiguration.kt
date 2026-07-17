@@ -2,6 +2,7 @@ package com.example.app.support
 
 import com.example.app.security.JwtKeyMaterial
 import com.example.app.service.AuthRateLimiter
+import com.example.app.service.EmailSender
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
@@ -26,5 +27,9 @@ class TestAuthConfiguration {
 
     @Bean
     @Primary
-    fun testAuthRateLimiter(): AuthRateLimiter = TestAuthRateLimiter()
+    fun testAuthRateLimiter(): TestAuthRateLimiter = TestAuthRateLimiter()
+
+    @Bean
+    @Primary
+    fun fakeEmailSender(): FakeEmailSender = FakeEmailSender()
 }
