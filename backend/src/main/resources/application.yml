@@ -29,6 +29,19 @@ spring:
     baseline-on-migrate: false
     validate-on-migrate: true
 
+auth:
+  jwt-issuer: ${AUTH_JWT_ISSUER}
+  jwt-audience: ${AUTH_JWT_AUDIENCE}
+  jwt-active-kid: ${AUTH_JWT_ACTIVE_KID}
+  jwt-private-key-pkcs8: ${AUTH_JWT_PRIVATE_KEY_PKCS8}
+  jwt-public-keys:
+    - kid: ${AUTH_JWT_PUBLIC_KEYS_0_KID}
+      x509: ${AUTH_JWT_PUBLIC_KEYS_0_X509}
+  code-pepper: ${AUTH_CODE_PEPPER}
+  rate-limit-pepper: ${AUTH_RATE_LIMIT_PEPPER}
+  require-https: ${AUTH_REQUIRE_HTTPS:true}
+  mail-from: ${AUTH_MAIL_FROM}
+
 logging:
   level:
     org.hibernate.SQL: "OFF"

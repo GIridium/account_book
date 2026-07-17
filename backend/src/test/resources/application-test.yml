@@ -7,3 +7,16 @@ spring:
   flyway:
     enabled: true
     clean-disabled: true
+
+auth:
+  jwt-issuer: https://issuer.test
+  jwt-audience: account-book-api
+  jwt-active-kid: test-key
+  jwt-private-key-pkcs8: test-key-material-is-generated-at-runtime
+  jwt-public-keys:
+    - kid: test-key
+      x509: test-key-material-is-generated-at-runtime
+  code-pepper: test-only-code-pepper
+  rate-limit-pepper: test-only-rate-limit-pepper
+  require-https: false
+  mail-from: noreply@example.test

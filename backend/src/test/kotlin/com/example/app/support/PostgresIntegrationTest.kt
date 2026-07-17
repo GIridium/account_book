@@ -11,5 +11,5 @@ import org.springframework.test.context.ActiveProfiles
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(TestDatabaseSafetyConfig::class)
+@Import(TestDatabaseSafetyConfig::class, TestAuthConfiguration::class)
 annotation class PostgresIntegrationTest

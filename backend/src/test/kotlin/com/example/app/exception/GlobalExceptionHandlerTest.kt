@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.beans.factory.annotation.Autowired
@@ -27,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException
 import org.springframework.http.HttpStatus
 
 @WebMvcTest(controllers = [ErrorHandlingTestController::class])
+@AutoConfigureMockMvc(addFilters = false)
 @Import(GlobalExceptionHandler::class)
 @ExtendWith(OutputCaptureExtension::class)
 class GlobalExceptionHandlerTest {

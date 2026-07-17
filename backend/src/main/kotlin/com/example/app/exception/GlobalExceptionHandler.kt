@@ -17,6 +17,19 @@ class GlobalExceptionHandler {
 
     private val logger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
 
+    @ExceptionHandler(AuthException::class)
+    fun handleAuthException(ex: AuthException): ResponseEntity<ApiErrorResponse> {
+        val body = ApiErrorResponse(
+            timestamp = Instant.now(),
+            status = ex.status.value(),
+            code = ex.code,
+            error = ex.status.reasonPhrase,
+            message = ex.message,
+            fieldErrors = emptyList(),
+        )
+        return ResponseEntity(body, ex.status)
+    }
+
     @ExceptionHandler(ResponseStatusException::class)
     fun handleResponseStatusException(
         ex: ResponseStatusException,
