@@ -1,17 +1,17 @@
 # 后端开发下一步计划
 
-## 当前进度（2026-03-14 更新）
+## 当前进度（2026-07-17 更新）
 
 - **数据库严格落地**：`V1__Init_Schema.sql` 已对齐设计文档，包含 `users`, `categories`, `bills`, `saving_goals`, `shared_books`, `shared_book_members` 表结构及索引、约束。默认分类数据已初始化。
 - **账单主流程打通**：`TransactionController` 及 Service 层已实现基于数据库的 CRUD（增删改查）。
-- **自动化验证通过**：新增 `TransactionApiTest` 集成测试，验证了数据库连接、Flyway 迁移、数据初始化及 API 契约一致性。
+- **自动化验证通过**：`TransactionApiTest` 集成测试验证了数据库连接、Flyway 迁移、数据初始化及 API 契约一致性；测试使用独立 PostgreSQL 16 容器和 test profile。
 - **接口契约升级**：`Create/UpdateTransactionRequest` 已升级为强类型校验（`categoryId`, `merchant`, `remark`），符合前端对接需求。
 
 ## 已完成任务
 
 ### 1. 数据库基线建设
 - [x] 完成 `V1__Init_Schema.sql` 编写，包含完整约束与默认分类初始化。
-- [x] 配置 Flyway 自动迁移与测试环境自动清理策略。
+- [x] 配置 Flyway migration 与测试数据库安全隔离；测试不执行 Flyway clean。
 - [x] 验证 PostgreSQL 连接与 Schema 落地。
 
 ### 2. 核心业务接口实现（Bills）
@@ -56,20 +56,45 @@
 ## 如何验证当前功能
 
 ### 1. 自动化测试（推荐）
-运行集成测试，系统会自动启动 PostgreSQL 容器（或连接本地库）、执行迁移并验证 CRUD：
+
+测试不会自动启动 PostgreSQL。先从仓库根目录显式启动独立测试 service：
 
 ```powershell
-.\backend\gradlew.bat test -p backend
+docker compose up -d postgres-test
+docker compose ps postgres-test
 ```
+
+确认 service 为 healthy 后，在同一 PowerShell 会话设置 `TEST_DB_*` 并运行：
+
+```powershell
+cd backend
+$env:TEST_DB_URL = "jdbc:postgresql://localhost:15433/account_book_test"
+$env:TEST_DB_USERNAME = "account_book_test"
+$env:TEST_DB_PASSWORD = "<本地测试数据库密码>"
+.\gradlew.bat test
+```
+
+test profile 不读取普通 `DB_*`，并在 Flyway migration 前校验端口、数据库、用户和实际数据库名。测试不执行 Flyway clean，业务数据由 `@Transactional` 回滚。
+
 查看测试报告：`backend/build/reports/tests/test/index.html`
 
 ### 2. 手工验证（使用 PowerShell）
 
-**前提**：确保本地 PostgreSQL 运行，且 `account_book` 数据库存在。
+**前提**：从仓库根目录启动并确认 `postgres-dev` 为 healthy：
+
+```powershell
+docker compose up -d postgres-dev
+docker compose ps postgres-dev
+```
 
 启动服务：
+
 ```powershell
-.\backend\gradlew.bat bootRun -p backend
+cd backend
+$env:DB_URL = "jdbc:postgresql://localhost:15432/account_book"
+$env:DB_USERNAME = "account_book_dev"
+$env:DB_PASSWORD = "<本地开发数据库密码>"
+.\gradlew.bat bootRun
 ```
 
 验证流程：

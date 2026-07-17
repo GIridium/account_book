@@ -24,7 +24,7 @@
 | 参数校验 | Jakarta Validation |
 | 测试 | JUnit 5、Spring Boot Test、MockMvc |
 
-`build.gradle.kts` 中还包含 H2 runtime 依赖，但当前 `application.yml` 的主运行配置指向 PostgreSQL。测试实际数据库选择和隔离方式需要在后端审查中进一步明确。
+`build.gradle.kts` 中仍包含 H2 runtime 依赖，但当前主运行配置和 `application-test.yml` 都明确使用 PostgreSQL driver；现有测试不使用 H2。
 
 ## 为什么暂时保留 Kotlin + Spring Boot
 
@@ -144,14 +144,15 @@ DB_PASSWORD
 ```
 
 - `DB_URL` 和 `DB_USERNAME` 当前有本地默认值，`DB_PASSWORD` 无默认值。
-- `backend/.env.example` 只提供安全示例。
-- Spring Boot 当前主要读取系统环境变量；项目没有配置自动加载 `.env`。
+- `application-test.yml` 只读取无默认值的 `TEST_DB_URL`、`TEST_DB_USERNAME` 和 `TEST_DB_PASSWORD`，不回退到普通 `DB_*`。
+- `backend/.env.example` 只说明 Windows 主机运行所需变量并提供安全占位值。
+- Spring Boot 读取系统环境变量；项目没有配置自动加载根 `.env` 或 `backend/.env`。根 `.env` 只供 Docker Compose 使用。
 - `application.yml`、测试代码和仓库文档不得包含真实密码、Token 或 AI API Key。
 - 生产环境的秘密管理方式和最终部署平台尚未确定。
 
 ## 开发与生产配置边界
 
-当前配置还没有形成明确的开发、测试和生产 profile 边界：
+当前已经建立安全隔离的 test profile，但开发与生产 profile 仍未分离：
 
 - `server.error.include-stacktrace` 当前为 `always`。
 - `server.error.include-message` 当前为 `always`。
@@ -163,19 +164,17 @@ DB_PASSWORD
 
 ## 测试数据库安全
 
-`TransactionApiTest` 中的 Flyway strategy 会执行：
+后端数据库集成测试统一使用 `@PostgresIntegrationTest`，组合 Spring Boot、MockMvc、test profile 和测试数据库安全配置。
 
-```text
-flyway.clean()
-flyway.migrate()
-```
+当前安全流程：
 
-因此：
+1. `application-test.yml` 只读取 `TEST_DB_*`，没有默认值或 `DB_*` 回退。
+2. 纯 Kotlin 校验器要求 host 为 `localhost` 或 `127.0.0.1`、主机端口为 `15433`、数据库和用户均为 `account_book_test`。
+3. 测试 Flyway strategy 先校验配置目标，再连接并通过 `SELECT current_database()` 校验实际数据库名。
+4. 只有全部检查通过后才调用 `flyway.migrate()`；测试代码不调用 `flyway.clean()`，并保持 `clean-disabled: true`。
+5. `TransactionApiTest` 显式使用 `@Transactional`，每个测试方法产生的业务数据由事务回滚。
 
-- 后端测试必须使用独立测试数据库，例如 `account_book_test`。
-- 测试不得连接保存真实数据的开发数据库或生产数据库。
-- 在测试配置隔离完成审查前，运行测试前必须显式确认数据库目标。
-- 未来应审查测试 profile、数据库隔离和自动化环境保护措施。
+本地 `postgres-test` 使用 PostgreSQL 16、`127.0.0.1:15433` 和独立 `postgres_test_data` volume；它不与 `postgres-dev` 共享数据库、用户或 volume。测试不会自动启动容器，也不会自动删除数据库或 volume。
 
 ## 用户与认证：待设计
 
@@ -214,26 +213,24 @@ AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求�
 
 ## 当前发现与后端审查对象
 
-以下问题在 v0.1 中只记录，不修改业务代码或现有配置：
+以下问题在 v0.1 中只记录，不修改业务代码或现有主配置：
 
-1. `backend/README.md` 的运行说明写为 JDK 17+，与实际 Java 21 toolchain 不一致。
-2. `backend/README.md` 包含旧的绝对路径 `g:\account_book\account_book\backend`。
-3. 团队记录指出 `backend/README.md` 和 `backend/DEVELOPMENT_NEXT_STEPS.md` 曾出现中文乱码；本次严格 UTF-8 检查显示两者均为有效 UTF-8 且可正常读取，当前未复现，仍保留为待确认的显示或工具链兼容问题。
-4. `backend/DEVELOPMENT_NEXT_STEPS.md` 声称测试会自动启动 PostgreSQL 容器，但当前构建文件未见 Testcontainers 依赖；测试环境机制需要核实。
-5. `application.yml` 当前始终包含详细错误堆栈和错误消息。
-6. `application.yml` 当前开启 SQL 输出。
-7. Flyway `validate-on-migrate` 当前为 `false`。
-8. `TransactionApiTest` 会执行 Flyway `clean`，存在误连重要数据库的数据删除风险。
-9. `TransactionService` 和 `BudgetService` 当前使用硬编码 `default_user`。
-10. 异常响应格式和生产环境安全策略尚未完成审查。
+1. 团队记录指出 `backend/README.md` 和 `backend/DEVELOPMENT_NEXT_STEPS.md` 曾出现中文乱码；严格 UTF-8 检查显示两者均为有效 UTF-8 且可正常读取，当前未复现，仍保留为显示或工具链兼容观察项。
+2. `application.yml` 当前始终包含详细错误堆栈和错误消息。
+3. `application.yml` 当前开启 SQL 输出。
+4. Flyway `validate-on-migrate` 当前为 `false`。
+5. `TransactionService` 和 `BudgetService` 当前使用硬编码 `default_user`。
+6. 异常响应格式和生产环境安全策略尚未完成审查。
+
+本地运行文档的 Java 版本和旧路径已经修正；测试容器启动方式已经明确；测试数据库隔离、test profile 和 Flyway clean 风险已经按本节所述处理。
 
 ## 后端审查清单
 
 - [ ] 核对 Controller、Service、Repository、DTO、Entity 的边界。
 - [ ] 核对 API 请求、响应、状态码与 Android Retrofit 契约。
 - [ ] 核对 Entity 与 Flyway Schema、约束和索引。
-- [ ] 建立安全隔离的测试数据库和 test profile。
-- [ ] 审查 Flyway `clean` 防护与 migration 校验策略。
+- [x] 建立安全隔离的测试数据库和 test profile。
+- [x] 移除测试中的 Flyway clean，并在 migration 前校验测试目标。
 - [ ] 区分开发、测试、生产配置。
 - [ ] 关闭或限制生产环境堆栈、错误详情和 SQL 输出。
 - [ ] 确定统一的异常响应规则，但避免无必要的成功响应包装。

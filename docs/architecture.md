@@ -53,6 +53,20 @@ PostgreSQL 是后端持久化数据库：
 - Android 客户端不得保存后端数据库地址、用户名或密码。
 - 数据库结构变更通过新增 Flyway migration 管理。
 
+### 本地后端基础设施
+
+本地开发统一使用仓库根目录 `compose.yaml` 提供两个 PostgreSQL 16 service，Spring Boot 仍直接运行在 Windows 主机：
+
+```text
+Windows Spring Boot
+  ├─ 开发运行与手工验证 → postgres-dev  → 127.0.0.1:15432/account_book
+  └─ 后端自动化测试     → postgres-test → 127.0.0.1:15433/account_book_test
+```
+
+两个 service 使用不同数据库、用户、密码变量和 named volume，只监听 `127.0.0.1`，不占用主机 `5432`。测试 profile 在 Flyway migration 前校验测试 URL、端口、用户和实际数据库名，并且不执行 Flyway clean。
+
+这套 Compose 配置仅用于本地后端开发和测试，不是生产部署方案。Spring Boot 没有被容器化，Redis 尚未接入。Android Room 仍是客户端设备上的本地数据库，不属于后端 Compose 基础设施，也不连接 PostgreSQL。
+
 ## 当前主要数据流
 
 ### 本地数据

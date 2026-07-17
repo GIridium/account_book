@@ -9,7 +9,7 @@
 - Android 客户端位于 `android/`，使用 Kotlin、Jetpack Compose、Room 和 Retrofit。
 - 后端服务位于 `backend/`，使用 Kotlin、Spring Boot、Spring Data JPA、Flyway 和 PostgreSQL。
 - Android `testDebugUnitTest` 和 `assembleDebug` 已通过，能够生成 debug APK。
-- 后端 `clean test` 和 `TransactionApiTest` 已通过。
+- 后端测试已在独立 PostgreSQL 16 测试容器上通过，`TransactionApiTest` 不再执行 Flyway clean。
 - `GET /api/health` 返回 `HTTP 200 OK`。
 - `DELETE /api/transactions/{id}` 成功时返回 `HTTP 204 No Content`。
 
@@ -29,6 +29,8 @@ account_book_migration/
 ├── android/                     # Android Kotlin/Compose 客户端
 ├── backend/                     # Kotlin/Spring Boot 后端
 ├── docs/                        # 架构与工程文档
+├── compose.yaml                 # 本地 PostgreSQL 开发库与测试库
+├── .env.example                 # Compose 本地变量安全示例
 ├── AGENTS.md                    # 仓库级协作规则
 ├── README.md                    # 仓库入口
 └── .gitignore
@@ -64,7 +66,7 @@ account_book_migration/
 - Android Studio 及 Android SDK 36
 - 可供 Android Gradle Plugin 使用的 JDK
 - 后端使用 JDK 21
-- PostgreSQL
+- Docker Desktop 或兼容 Docker Engine
 
 优先使用仓库内的 Gradle Wrapper，不要求全局安装 Gradle。
 
@@ -86,17 +88,59 @@ android/app/build/outputs/apk/debug/app-debug.apk
 
 Android 模拟器访问本机后端时，当前客户端默认使用 `http://10.0.2.2:8080/`。真机联调需要根据本地网络环境调整地址；不得把后端数据库凭据或 AI API Key 放入客户端。
 
+## 本地 PostgreSQL
+
+仓库根目录的 `compose.yaml` 只提供本地后端开发基础设施，不是生产部署方案。它定义两个互相隔离的 PostgreSQL 16 service：
+
+| Service | 主机地址 | 数据库 | 用户 | Volume |
+| --- | --- | --- | --- | --- |
+| `postgres-dev` | `127.0.0.1:15432` | `account_book` | `account_book_dev` | `postgres_dev_data` |
+| `postgres-test` | `127.0.0.1:15433` | `account_book_test` | `account_book_test` | `postgres_test_data` |
+
+两个 service 不占用主机 `5432`，也不共享业务数据或 volume。
+
+首次使用时，由开发者在仓库根目录手动准备本地 `.env`：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+随后在本地编辑 `.env`，为开发库和测试库填写两个不同的真实密码。不要提交、打印或发送 `.env` 内容。根 `.env` 只供 Docker Compose 读取，Spring Boot 不会自动加载它。
+
+启动并检查两个数据库：
+
+```powershell
+docker compose up -d postgres-dev postgres-test
+docker compose ps
+```
+
+停止容器但保留数据：
+
+```powershell
+docker compose stop postgres-dev postgres-test
+```
+
+删除容器和默认 network、同时保留 named volume：
+
+```powershell
+docker compose down
+```
+
+除非明确接受删除本地数据，否则不要删除 `postgres_dev_data` 或 `postgres_test_data`。
+
 ## 后端启动
 
 以下代码块假设当前位于仓库根目录。
 
 ```powershell
 cd backend
-$env:DB_URL = "jdbc:postgresql://localhost:5432/account_book"
-$env:DB_USERNAME = "postgres"
-$env:DB_PASSWORD = "your_local_password"
+$env:DB_URL = "jdbc:postgresql://localhost:15432/account_book"
+$env:DB_USERNAME = "account_book_dev"
+$env:DB_PASSWORD = "<本地开发数据库密码>"
 .\gradlew.bat bootRun
 ```
+
+`DB_PASSWORD` 由开发者在当前进程环境中设置，应与本地开发容器的密码一致，不要把真实值写入命令记录、文档或聊天。
 
 服务默认监听 `http://localhost:8080`，健康检查地址为：
 
@@ -106,27 +150,31 @@ GET http://localhost:8080/api/health
 
 ## 后端测试
 
-运行测试前，必须先在 PostgreSQL 中创建独立测试数据库 `account_book_test`。以下代码块假设当前位于仓库根目录。执行测试前必须明确覆盖当前 PowerShell 会话的数据库环境变量：
+运行测试前，先确认 `postgres-test` 为 healthy。该 service 首次初始化其独立 volume 时会创建 `account_book_test`。以下代码块假设当前位于仓库根目录：
 
 ```powershell
+docker compose up -d postgres-test
+docker compose ps postgres-test
 cd backend
-$env:DB_URL = "jdbc:postgresql://localhost:5432/account_book_test"
-$env:DB_USERNAME = "postgres"
-$env:DB_PASSWORD = "your_local_password"
-.\gradlew.bat clean test
+$env:TEST_DB_URL = "jdbc:postgresql://localhost:15433/account_book_test"
+$env:TEST_DB_USERNAME = "account_book_test"
+$env:TEST_DB_PASSWORD = "<本地测试数据库密码>"
+.\gradlew.bat test
 ```
 
-> **测试数据库警告：** `TransactionApiTest` 会执行 `flyway.clean()`，清除当前连接数据库中的对象后再执行 migration。严禁将测试连接到 `account_book` 开发数据库、任何保存真实数据的数据库或生产数据库。
+测试 profile 只读取 `TEST_DB_*`，不会回退到普通 `DB_*`。测试启动时会在 Flyway migration 前强制校验 host、端口、数据库名、用户名和实际连接数据库；只有 `localhost` 或 `127.0.0.1`、端口 `15433`、数据库和用户均为 `account_book_test` 才能继续。`TransactionApiTest` 不执行 `flyway.clean()`，测试方法产生的业务数据通过 `@Transactional` 回滚。
+
+严禁将测试连接到 `account_book` 开发数据库、主机 `5432`、任何保存真实数据的数据库或生产数据库。测试不会自动删除数据库或 named volume。
 
 测试结束后，可以清除当前 PowerShell 会话中的环境变量：
 
 ```powershell
-Remove-Item Env:DB_URL
-Remove-Item Env:DB_USERNAME
-Remove-Item Env:DB_PASSWORD
+Remove-Item Env:TEST_DB_URL
+Remove-Item Env:TEST_DB_USERNAME
+Remove-Item Env:TEST_DB_PASSWORD
 ```
 
-清除环境变量不会自动删除 `account_book_test` 数据库。
+清除环境变量不会自动删除 `account_book_test` 数据库或 `postgres_test_data` volume。
 
 ## 数据库配置
 
@@ -138,7 +186,9 @@ DB_USERNAME
 DB_PASSWORD
 ```
 
-本地安全示例见 `backend/.env.example`。项目当前没有配置让 Spring Boot 自动加载 `.env` 文件，因此应通过操作系统环境变量、IDE Run Configuration、容器或部署环境注入变量。
+测试 profile 从系统环境变量读取独立的 `TEST_DB_URL`、`TEST_DB_USERNAME` 和 `TEST_DB_PASSWORD`。本地安全示例见 `backend/.env.example`。
+
+项目没有配置让 Spring Boot 自动加载根 `.env` 或 `backend/.env`，因此后端变量应通过当前进程环境、IDE Run Configuration 或部署环境注入。根 `.env` 仅用于 Docker Compose。
 
 数据库结构由 Flyway migration 管理。已执行或已共享的旧 migration 不应被直接修改；结构变更应新增 migration。
 
