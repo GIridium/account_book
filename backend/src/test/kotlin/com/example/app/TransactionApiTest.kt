@@ -4,13 +4,12 @@ import com.example.app.dto.CreateTransactionRequest
 import com.example.app.dto.UpdateTransactionRequest
 import com.example.app.model.Transaction
 import com.example.app.repository.CategoryRepository
+import com.example.app.support.PostgresIntegrationTest
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
-import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
@@ -19,10 +18,8 @@ import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.LocalDate
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@Transactional // Rollback after each test to keep DB clean
-@org.springframework.test.context.TestPropertySource(properties = ["spring.flyway.clean-disabled=false"])
+@PostgresIntegrationTest
+@Transactional // Roll back business data written by each test method.
 class TransactionApiTest {
 
     @Autowired
@@ -32,17 +29,6 @@ class TransactionApiTest {
     private lateinit var categoryRepository: CategoryRepository
 
     private val objectMapper = jacksonObjectMapper().findAndRegisterModules()
-
-    @org.springframework.boot.test.context.TestConfiguration
-    class FlywayConfig {
-        @org.springframework.context.annotation.Bean
-        fun cleanMigrateStrategy(): org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy {
-            return org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy { flyway ->
-                flyway.clean()
-                flyway.migrate()
-            }
-        }
-    }
 
     @Test
     fun `should create, retrieve, update and delete a transaction`() {
