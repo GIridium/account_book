@@ -12,6 +12,7 @@
 - 后端测试已在独立 PostgreSQL 16 测试容器上通过，`TransactionApiTest` 不再执行 Flyway clean。
 - `GET /api/health` 返回 `HTTP 200 OK`。
 - `DELETE /api/transactions/{id}` 成功时返回 `HTTP 204 No Content`。
+- 后端错误响应使用稳定 DTO，HTTP 500 不返回内部异常消息；默认关闭堆栈和 SQL 输出。
 
 ### 尚未完成
 
@@ -186,11 +187,19 @@ DB_USERNAME
 DB_PASSWORD
 ```
 
+这三个正式运行变量都是必填项，没有 localhost、默认用户名或默认密码回退；缺少任一变量时后端应拒绝启动。
+
 测试 profile 从系统环境变量读取独立的 `TEST_DB_URL`、`TEST_DB_USERNAME` 和 `TEST_DB_PASSWORD`。本地安全示例见 `backend/.env.example`。
 
 项目没有配置让 Spring Boot 自动加载根 `.env` 或 `backend/.env`，因此后端变量应通过当前进程环境、IDE Run Configuration 或部署环境注入。根 `.env` 仅用于 Docker Compose。
 
-数据库结构由 Flyway migration 管理。已执行或已共享的旧 migration 不应被直接修改；结构变更应新增 migration。
+数据库结构由 Flyway migration 管理。默认启用 `validate-on-migrate` 并关闭 `baseline-on-migrate`：空数据库和已有 Flyway history 的数据库可以正常迁移，非空但未受 Flyway 管理的数据库会拒绝自动接管。已执行或已共享的旧 migration 不应被直接修改；结构变更应新增 migration。
+
+## 错误响应
+
+错误响应统一包含 `timestamp`、`status`、`code`、`error`、`message` 和类型明确的 `fieldErrors`。Validation 错误使用字段对象列表；未知异常的 HTTP 500 只返回通用消息，必要堆栈仅记录在服务端。
+
+本次规范化不改变任何成功 API 的路径、状态码或响应结构。
 
 ## 安全提醒
 
@@ -199,7 +208,7 @@ DB_PASSWORD
 - Android 客户端不得直接连接 PostgreSQL。
 - AI 功能原则上应由后端调用外部 AI 服务，密钥不得保存在 Android 客户端。
 - 当前后端仍有原型阶段的硬编码默认用户，不代表已经实现身份认证。
-- 当前后端的详细错误堆栈和 SQL 输出配置仅适合审查或开发环境，生产策略尚未确定。
+- 默认配置不向 HTTP 响应暴露堆栈或内部异常消息，也不输出 Hibernate SQL；服务端异常日志不得主动记录请求体、Header、query string、密码、Token 或完整 JDBC URL。
 
 ## 文档索引
 

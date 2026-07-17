@@ -16,7 +16,9 @@
 - API 路径当前统一以 `/api` 开头。
 - 优先遵守标准 HTTP 状态码；删除成功使用 `204 No Content` 时不得返回响应体。
 - 不要机械地为所有成功响应套统一 JSON 包装。
-- 当前全局异常处理已存在，但最终异常格式和生产安全策略必须经过后端审查后确定。
+- 错误响应统一使用类型明确的 `ApiErrorResponse`；不得改变现有成功响应结构。
+- HTTP 500 只能返回通用消息，不得返回内部异常、SQL、堆栈、凭据或数据库细节。
+- 服务端可以记录必要异常堆栈，但不得主动记录请求体、Header、query string、密码、Token 或完整 JDBC URL。
 - 新增接口必须增加相应测试；确实无法测试时必须说明原因。
 
 ## 数据库与配置
@@ -24,6 +26,8 @@
 - 数据库结构变更必须新增 Flyway migration。
 - 不得随意修改已经执行或已经共享的旧 migration。
 - `application.yml` 和源代码中不得出现真实密码、Token、数据库凭据或 AI API Key。
+- 正式数据源的 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 必须由运行环境提供，不得增加本地数据库默认回退。
+- Flyway migration 默认必须校验；不得自动 baseline 非空的未知 Schema。
 - `.env` 不得提交；`backend/.env.example` 只能提供安全示例。
 - 新增依赖前必须说明用途、必要性和影响。
 

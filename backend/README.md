@@ -24,6 +24,8 @@ $env:DB_PASSWORD = "<本地开发数据库密码>"
 
 访问 `GET http://localhost:8080/api/health` 验证服务。Spring Boot 不会自动读取根 `.env` 或 `backend/.env`，真实值必须通过当前进程环境或 IDE Run Configuration 注入。
 
+`DB_URL`、`DB_USERNAME` 和 `DB_PASSWORD` 都是必填项；后端没有 localhost 或默认用户名回退。项目继续通过 Gradle Java 21 toolchain 要求 JDK 21，不依赖个人绝对 JDK 路径。
+
 ## 测试
 
 测试必须使用独立的 `postgres-test`，不得连接开发数据库、主机 `5432` 或生产数据库：
@@ -41,3 +43,12 @@ $env:TEST_DB_PASSWORD = "<本地测试数据库密码>"
 test profile 不回退到普通 `DB_*`。数据库目标和实际数据库名会在 Flyway migration 前校验；测试不执行 Flyway clean，业务测试数据通过事务回滚。测试不会自动删除数据库或 volume。
 
 测试报告位于 `backend/build/reports/tests/test/index.html`。
+
+## 安全默认值
+
+- 默认不向 HTTP 响应返回堆栈或内部异常消息。
+- 未知异常返回稳定的 `ApiErrorResponse` 和通用 HTTP 500 消息。
+- 默认关闭 Hibernate SQL 和参数绑定日志。
+- 默认不记录 Flyway 的完整 JDBC URL。
+- Flyway 默认校验 migration，并拒绝自动 baseline 非空的未知 Schema。
+- 服务端可以记录必要异常堆栈，但不主动记录请求体、Header、query string、密码、Token 或完整 JDBC URL。

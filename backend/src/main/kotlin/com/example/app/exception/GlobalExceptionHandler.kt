@@ -1,48 +1,99 @@
 package com.example.app.exception
 
+import com.example.app.dto.ApiErrorResponse
+import com.example.app.dto.FieldValidationError
+import jakarta.servlet.http.HttpServletRequest
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.server.ResponseStatusException
-import java.time.LocalDateTime
+import java.time.Instant
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
 
+    private val logger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
+
     @ExceptionHandler(ResponseStatusException::class)
-    fun handleResponseStatusException(ex: ResponseStatusException): ResponseEntity<Map<String, Any>> {
-        val body = mapOf(
-            "timestamp" to LocalDateTime.now(),
-            "status" to ex.statusCode.value(),
-            "error" to (ex.reason ?: "Error"),
-            "message" to (ex.reason ?: "An error occurred")
+    fun handleResponseStatusException(
+        ex: ResponseStatusException,
+        request: HttpServletRequest
+    ): ResponseEntity<ApiErrorResponse> {
+        val statusCode = ex.statusCode
+        val status = HttpStatus.resolve(statusCode.value())
+        val isServerError = statusCode.is5xxServerError
+
+        if (isServerError) {
+            logUnhandledException(request, ex)
+        }
+
+        val body = ApiErrorResponse(
+            timestamp = Instant.now(),
+            status = statusCode.value(),
+            code = status?.name ?: "HTTP_${statusCode.value()}",
+            error = status?.reasonPhrase ?: "HTTP Error",
+            message = if (isServerError) INTERNAL_ERROR_MESSAGE else ex.reason ?: status?.reasonPhrase ?: "Request failed",
+            fieldErrors = emptyList()
         )
-        return ResponseEntity(body, ex.statusCode)
+        return ResponseEntity(body, statusCode)
     }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
-    fun handleValidationExceptions(ex: MethodArgumentNotValidException): ResponseEntity<Map<String, Any>> {
-        val errors = ex.bindingResult.fieldErrors.map { "${it.field}: ${it.defaultMessage}" }
-        val body = mapOf(
-            "timestamp" to LocalDateTime.now(),
-            "status" to HttpStatus.BAD_REQUEST.value(),
-            "error" to "Validation Failed",
-            "message" to errors
+    fun handleValidationExceptions(
+        ex: MethodArgumentNotValidException
+    ): ResponseEntity<ApiErrorResponse> {
+        val fieldErrors = ex.bindingResult.fieldErrors
+            .map {
+                FieldValidationError(
+                    field = it.field,
+                    message = it.defaultMessage ?: "Invalid value"
+                )
+            }
+            .sortedBy { it.field }
+
+        val body = ApiErrorResponse(
+            timestamp = Instant.now(),
+            status = HttpStatus.BAD_REQUEST.value(),
+            code = "VALIDATION_FAILED",
+            error = HttpStatus.BAD_REQUEST.reasonPhrase,
+            message = "Request validation failed",
+            fieldErrors = fieldErrors
         )
         return ResponseEntity(body, HttpStatus.BAD_REQUEST)
     }
 
     @ExceptionHandler(Exception::class)
-    fun handleGeneralException(ex: Exception): ResponseEntity<Map<String, Any>> {
-        val body = mapOf(
-            "timestamp" to LocalDateTime.now(),
-            "status" to HttpStatus.INTERNAL_SERVER_ERROR.value(),
-            "error" to "Internal Server Error",
-            "message" to (ex.message ?: "Unknown error")
+    fun handleGeneralException(
+        ex: Exception,
+        request: HttpServletRequest
+    ): ResponseEntity<ApiErrorResponse> {
+        logUnhandledException(request, ex)
+
+        val body = ApiErrorResponse(
+            timestamp = Instant.now(),
+            status = HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            code = "INTERNAL_ERROR",
+            error = HttpStatus.INTERNAL_SERVER_ERROR.reasonPhrase,
+            message = INTERNAL_ERROR_MESSAGE,
+            fieldErrors = emptyList()
         )
         return ResponseEntity(body, HttpStatus.INTERNAL_SERVER_ERROR)
+    }
+
+    private fun logUnhandledException(request: HttpServletRequest, ex: Exception) {
+        logger.error(
+            "Unhandled exception for {} {}",
+            request.method,
+            request.requestURI,
+            ex
+        )
+    }
+
+    private companion object {
+        const val INTERNAL_ERROR_MESSAGE = "An unexpected error occurred"
     }
 }
 

@@ -24,7 +24,7 @@
 | 参数校验 | Jakarta Validation |
 | 测试 | JUnit 5、Spring Boot Test、MockMvc |
 
-`build.gradle.kts` 中仍包含 H2 runtime 依赖，但当前主运行配置和 `application-test.yml` 都明确使用 PostgreSQL driver；现有测试不使用 H2。
+H2 runtime 依赖已移除。正式运行和 test profile 都明确使用 PostgreSQL driver，测试目标由独立 PostgreSQL 16 Compose service 提供。
 
 ## 为什么暂时保留 Kotlin + Spring Boot
 
@@ -63,7 +63,7 @@ backend/
 - `HealthService`、`TransactionService`、`BudgetService`。
 - Bill、Budget、Category、User、SavingGoal、SharedBook 等 Entity 或模型。
 - 对应的 JPA Repository。
-- 请求 DTO 和 `GlobalExceptionHandler`。
+- 请求 DTO、类型明确的 `ApiErrorResponse` 和 `GlobalExceptionHandler`。
 - Flyway `V1` 至 `V3` migration。
 - 健康检查测试和账单 CRUD 集成测试。
 
@@ -118,10 +118,12 @@ backend/
 ## 参数校验与异常
 
 - 当前请求 DTO 使用 Jakarta Validation。
-- 当前存在 `GlobalExceptionHandler`，用于部分校验和异常响应。
-- 最终错误响应字段、错误码、追踪标识和国际化方式仍需后端审查。
-- 当前 `application.yml` 开启 `server.error.include-stacktrace: always` 和 `include-message: always`，不适合作为未经审查的生产默认值。
-- 生产环境不得向客户端暴露堆栈、内部 SQL、凭据或敏感数据。
+- `GlobalExceptionHandler` 统一返回 `ApiErrorResponse`，字段为 `timestamp`、`status`、`code`、`error`、`message` 和 `fieldErrors`。
+- Validation 错误使用类型明确的 `FieldValidationError` 列表，不返回 rejected value。
+- 受控 4xx 保留安全业务消息；未知异常和其他 5xx 只返回通用消息。
+- `server.error` 默认不包含堆栈、异常、内部消息或 binding error。
+- 服务端可以记录必要异常堆栈和不含 query string 的 method、URI，但不主动记录请求体、Header、密码、Token 或完整 JDBC URL。
+- 追踪标识和国际化方式仍需后续设计。
 
 ## 数据库与 Flyway
 
@@ -130,7 +132,8 @@ backend/
 - `spring.jpa.hibernate.ddl-auto` 当前为 `validate`，由 Hibernate 校验映射而不是自动修改 Schema。
 - 数据库结构变更应新增 migration。
 - 不得随意修改已经执行或已经共享的旧 migration。
-- `spring.flyway.validate-on-migrate` 当前为 `false`，这是后端审查项；本次不修改。
+- `spring.flyway.validate-on-migrate` 当前为 `true`，启动 migration 前校验历史和 checksum。
+- `spring.flyway.baseline-on-migrate` 当前为 `false`，不会自动接管非空且没有 Flyway history 的未知 Schema。
 - migration 的约束、索引、兼容性、回滚和生产执行流程仍需专项审查。
 
 ## 配置、环境与秘密
@@ -143,7 +146,7 @@ DB_USERNAME
 DB_PASSWORD
 ```
 
-- `DB_URL` 和 `DB_USERNAME` 当前有本地默认值，`DB_PASSWORD` 无默认值。
+- `DB_URL`、`DB_USERNAME` 和 `DB_PASSWORD` 都是必填项，没有 localhost 或默认用户名回退。
 - `application-test.yml` 只读取无默认值的 `TEST_DB_URL`、`TEST_DB_USERNAME` 和 `TEST_DB_PASSWORD`，不回退到普通 `DB_*`。
 - `backend/.env.example` 只说明 Windows 主机运行所需变量并提供安全占位值。
 - Spring Boot 读取系统环境变量；项目没有配置自动加载根 `.env` 或 `backend/.env`。根 `.env` 只供 Docker Compose 使用。
@@ -152,15 +155,15 @@ DB_PASSWORD
 
 ## 开发与生产配置边界
 
-当前已经建立安全隔离的 test profile，但开发与生产 profile 仍未分离：
+当前已经建立安全隔离的 test profile 和安全主配置默认值，但开发与生产 profile 仍未分离：
 
-- `server.error.include-stacktrace` 当前为 `always`。
-- `server.error.include-message` 当前为 `always`。
-- `spring.jpa.show-sql` 当前为 `true`。
-- Hibernate SQL 格式化当前开启。
-- Flyway `validate-on-migrate` 当前为 `false`。
+- `server.error` 默认不返回 stacktrace、exception、内部 message 或 binding errors。
+- `spring.jpa.show-sql` 当前为 `false`。
+- Hibernate SQL 和参数绑定 logger 默认为 `OFF`。
+- Flyway executor 的数据库连接 INFO 日志默认为 `WARN`，避免记录完整 JDBC URL。
+- Flyway 默认 validate，并关闭 baseline-on-migrate。
 
-这些配置可辅助本地开发或审查，但生产环境需要单独确定错误输出、日志级别、SQL 日志、敏感字段脱敏、迁移校验和监控规则。本次只记录，不修改配置。
+生产环境仍需单独确定日志采集、访问控制、保留期限、敏感字段脱敏、监控和告警规则；安全默认值不替代正式生产 profile 和运维设计。
 
 ## 测试数据库安全
 
@@ -213,16 +216,14 @@ AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求�
 
 ## 当前发现与后端审查对象
 
-以下问题在 v0.1 中只记录，不修改业务代码或现有主配置：
+以下问题在 v0.1 中继续记录，不在本阶段扩展业务范围：
 
 1. 团队记录指出 `backend/README.md` 和 `backend/DEVELOPMENT_NEXT_STEPS.md` 曾出现中文乱码；严格 UTF-8 检查显示两者均为有效 UTF-8 且可正常读取，当前未复现，仍保留为显示或工具链兼容观察项。
-2. `application.yml` 当前始终包含详细错误堆栈和错误消息。
-3. `application.yml` 当前开启 SQL 输出。
-4. Flyway `validate-on-migrate` 当前为 `false`。
-5. `TransactionService` 和 `BudgetService` 当前使用硬编码 `default_user`。
-6. 异常响应格式和生产环境安全策略尚未完成审查。
+2. `TransactionService` 和 `BudgetService` 当前使用硬编码 `default_user`，留到认证阶段统一替换。
+3. 完整生产 profile、日志平台、监控和秘密管理方案尚未设计。
+4. 错误响应的追踪标识和国际化方式尚未设计。
 
-本地运行文档的 Java 版本和旧路径已经修正；测试容器启动方式已经明确；测试数据库隔离、test profile 和 Flyway clean 风险已经按本节所述处理。
+本地运行文档、Java 21 toolchain、测试数据库隔离、错误响应、SQL 输出和 Flyway 安全默认值已经按本节所述规范化。
 
 ## 后端审查清单
 
@@ -232,8 +233,8 @@ AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求�
 - [x] 建立安全隔离的测试数据库和 test profile。
 - [x] 移除测试中的 Flyway clean，并在 migration 前校验测试目标。
 - [ ] 区分开发、测试、生产配置。
-- [ ] 关闭或限制生产环境堆栈、错误详情和 SQL 输出。
-- [ ] 确定统一的异常响应规则，但避免无必要的成功响应包装。
+- [x] 默认关闭 HTTP 堆栈、内部错误详情和 SQL 输出。
+- [x] 使用类型明确的错误 DTO，同时保持成功响应不包装。
 - [ ] 设计注册、登录、认证和权限模型。
 - [ ] 移除硬编码默认用户。
 - [ ] 设计 AI 服务边界、秘密管理和成本安全措施。

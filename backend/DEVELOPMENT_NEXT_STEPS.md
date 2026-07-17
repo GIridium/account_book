@@ -6,6 +6,7 @@
 - **账单主流程打通**：`TransactionController` 及 Service 层已实现基于数据库的 CRUD（增删改查）。
 - **自动化验证通过**：`TransactionApiTest` 集成测试验证了数据库连接、Flyway 迁移、数据初始化及 API 契约一致性；测试使用独立 PostgreSQL 16 容器和 test profile。
 - **接口契约升级**：`Create/UpdateTransactionRequest` 已升级为强类型校验（`categoryId`, `merchant`, `remark`），符合前端对接需求。
+- **基础安全规范化**：正式数据源改为必填环境变量，错误响应使用稳定 DTO，默认关闭内部错误详情和 SQL 输出，Flyway 默认校验 migration。
 
 ## 已完成任务
 
@@ -36,8 +37,10 @@
    - 实现 `GET /api/categories`：查询系统默认 + 用户自定义分类。
    - 实现 `POST /api/categories`：用户新增自定义分类。
 
-3. **异常处理标准化**
-   - 统一全局异常处理（`GlobalExceptionHandler`），将 404/400 错误转化为前端友好的 JSON 格式。
+3. **异常处理深化**
+   - [x] `GlobalExceptionHandler` 使用类型明确的错误 DTO，Validation 和 404/500 响应具有稳定结构。
+   - [x] HTTP 500 只返回通用消息，必要异常堆栈保留在服务端安全日志。
+   - [ ] 后续设计追踪标识、国际化和正式生产日志平台。
 
 ### 阶段二：高级功能扩展（业务闭环）
 目标：完成储蓄目标与共享账本逻辑。

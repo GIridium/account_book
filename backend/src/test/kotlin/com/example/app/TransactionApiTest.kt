@@ -93,10 +93,13 @@ class TransactionApiTest {
             .andExpect(status().isNoContent)
 
         // 6. Verify Deletion (Get should 404)
-        // Wait, current implementation might throw 500 or 404 depending on how findById handles empty.
-        // Let's check service logic: .orElseThrow { ResponseStatusException(HttpStatus.NOT_FOUND, ...) }
         mockMvc.perform(get("/api/transactions/$transactionId"))
             .andExpect(status().isNotFound)
+            .andExpect(jsonPath("$.status").value(404))
+            .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+            .andExpect(jsonPath("$.error").value("Not Found"))
+            .andExpect(jsonPath("$.message").value("Transaction not found"))
+            .andExpect(jsonPath("$.fieldErrors").isArray)
     }
 }
 
