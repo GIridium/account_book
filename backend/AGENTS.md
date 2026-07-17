@@ -29,8 +29,12 @@
 
 ## 测试
 
-- 测试不得连接包含重要数据的数据库。
-- `TransactionApiTest` 会执行 Flyway `clean`，必须使用独立测试数据库。
+- 后端数据库集成测试只能使用独立测试数据库。
+- 数据库集成测试统一使用 `@PostgresIntegrationTest` 测试入口和 test profile。
+- 测试数据源只能读取 `TEST_DB_*`，不得回退到 `DB_*`。
+- Flyway migration 前必须校验 host、端口、数据库名、用户名和实际数据库。
+- 测试中禁止调用 `flyway.clean()` 或设置 `clean-disabled=false`。
+- 测试产生的业务数据通过 `@Transactional` 回滚。
 - 后端修改完成后至少运行相关测试；重要修改运行完整的 `.\gradlew.bat test`。
 - 未运行测试或测试失败时，不得隐瞒，应在交付说明中记录。
 
