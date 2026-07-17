@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.filled.Add // 引入加号图标
+import com.example.account_book.data.local.AppDatabase
 
 
 // 时间筛选枚举
@@ -86,6 +87,12 @@ object ThemeState {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Initialize Room DB
+        val database = AppDatabase.getDatabase(this)
+        TransactionRepository.init(database.transactionDao())
+        BudgetRepository.init(database.budgetDao())
+
         setContent {
             val isDarkMode by ThemeState.isDarkMode
             AccountBookTheme(

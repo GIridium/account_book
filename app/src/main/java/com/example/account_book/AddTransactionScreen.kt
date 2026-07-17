@@ -322,7 +322,7 @@ fun AddTransactionScreen(
                             readOnly = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(),
+                                .menuAnchor(type = MenuAnchorType.PrimaryNotEditable),
                             placeholder = { Text("请选择分类") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
                             shape = RoundedCornerShape(12.dp),

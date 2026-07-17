@@ -2,14 +2,30 @@ package com.example.account_book.data
 
 import com.example.account_book.model.Budget
 import com.example.account_book.network.RetrofitClient // Added import
+import com.example.account_book.data.local.dao.BudgetDao
+import com.example.account_book.data.local.SyncState
+import com.example.account_book.data.mapper.toEntity
+import com.example.account_book.data.mapper.toDomainModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 
 object BudgetRepository {
+    private lateinit var dao: BudgetDao
+    fun init(budgetDao: BudgetDao) {
+        dao = budgetDao
+    }
+
+    fun getAllBudgetsFlow(): Flow<List<Budget>> {
+        return dao.getAllBudgetsFlow().map { list -> list.map { it.toDomainModel() } }
+    }
 
     suspend fun getBudgets(): List<Budget> {
         return try {
             RetrofitClient.apiService.getBudgets()
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("BudgetRepo", "Error getting budgets", e)
             emptyList()
         }
     }
@@ -18,7 +34,7 @@ object BudgetRepository {
          try {
             RetrofitClient.apiService.setBudget(budget)
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("BudgetRepo", "Error saving budget", e)
         }
     }
 
@@ -26,7 +42,7 @@ object BudgetRepository {
         try {
             RetrofitClient.apiService.deleteBudget(category)
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("BudgetRepo", "Error deleting budget", e)
         }
     }
 

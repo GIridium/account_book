@@ -147,8 +147,8 @@ fun BudgetEditDialog(
                                             if (index == existingIndex) budget.copy(limit = limitNum) else budget
                                         }
                                     } else {
-                                        // 不存在则新增
-                                        budgetList = budgetList + Budget(categoryName, limitNum, 0f)
+                                        // 涓嶅瓨鍦ㄥ垯鏂板
+                                        budgetList = budgetList + Budget(category = categoryName, limit = limitNum, spent = 0f)
                                     }
                                     onBudgetsChange(budgetList)
                                     inputLimit = ""

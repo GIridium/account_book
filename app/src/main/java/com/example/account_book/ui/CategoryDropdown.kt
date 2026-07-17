@@ -33,7 +33,7 @@ fun CategoryDropdown(
             leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier
-                .menuAnchor()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
                 .fillMaxWidth()
                 .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
         )
