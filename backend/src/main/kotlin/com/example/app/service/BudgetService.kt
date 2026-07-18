@@ -6,7 +6,9 @@ import com.example.app.model.BudgetEntity
 import com.example.app.model.UserEntity
 import com.example.app.repository.BudgetRepository
 import com.example.app.security.CurrentUserProvider
+import com.example.app.exception.AuthException
 import jakarta.persistence.EntityManager
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -46,9 +48,16 @@ class BudgetService(
 
     @Transactional
     fun deleteBudget(category: String) {
-        budgetRepository.deleteByUser_IdAndCategoryName(
+        val deleted = budgetRepository.deleteByUser_IdAndCategoryName(
             currentUserProvider.currentUserId(),
             category,
         )
+        if (deleted == 0L) {
+            throw AuthException(
+                HttpStatus.NOT_FOUND,
+                "RESOURCE_NOT_FOUND",
+                "Resource not found",
+            )
+        }
     }
 }

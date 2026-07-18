@@ -9,6 +9,6 @@ import org.springframework.stereotype.Repository
 interface BudgetRepository : JpaRepository<BudgetEntity, Long> {
     fun findByUser_Id(userId: Long): List<BudgetEntity>
     fun findByUser_IdAndCategoryName(userId: Long, categoryName: String): Optional<BudgetEntity>
-    fun deleteByUser_IdAndCategoryName(userId: Long, categoryName: String)
+    fun deleteByUser_IdAndCategoryName(userId: Long, categoryName: String): Long
 }
 

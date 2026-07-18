@@ -3,7 +3,6 @@ package com.example.app.repository
 import com.example.app.model.RefreshTokenEntity
 import com.example.app.model.RefreshTokenStatus
 import jakarta.persistence.LockModeType
-import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -39,17 +38,19 @@ interface RefreshTokenRepository : JpaRepository<RefreshTokenEntity, UUID> {
     fun existsBySession_Id(sessionId: UUID): Boolean
     fun existsByReplacedBy_Id(tokenId: UUID): Boolean
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(
-        """
-        SELECT token
-        FROM RefreshTokenEntity token
-        WHERE token.expiresAt <= :now
-        ORDER BY token.createdAt
-        """
+        value = """
+            SELECT *
+            FROM refresh_tokens
+            WHERE expires_at <= :now
+            ORDER BY created_at, id
+            FOR UPDATE SKIP LOCKED
+            LIMIT :limit
+        """,
+        nativeQuery = true,
     )
     fun findExpiredForCleanup(
         @Param("now") now: Instant,
-        pageable: Pageable,
+        @Param("limit") limit: Int,
     ): List<RefreshTokenEntity>
 }

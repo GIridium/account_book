@@ -6,27 +6,55 @@ import org.springframework.stereotype.Component
 
 @Component
 class TokenCleanupJob(
-    private val sessionTokenService: SessionTokenService,
+    private val cleanupBatch: AuthenticationStateCleanupBatch,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(cron = "\${auth.cleanup.cron:0 17 3 * * *}", zone = "UTC")
     fun cleanExpiredAuthenticationState() {
+        cleanExpiredAuthenticationState(System::nanoTime)
+    }
+
+    internal fun cleanExpiredAuthenticationState(nanoTime: () -> Long) {
+        val deadline = nanoTime() + TIME_BUDGET_NANOS
+        var deletedTokens = 0
+        var deletedSessions = 0
         try {
-            val result = sessionTokenService.cleanupExpiredAuthenticationState(BATCH_SIZE)
-            if (result.deletedTokens > 0 || result.deletedSessions > 0) {
-                logger.info(
-                    "Authentication state cleanup completed: tokens={}, sessions={}",
-                    result.deletedTokens,
-                    result.deletedSessions,
-                )
+            repeat(MAX_BATCHES) {
+                if (nanoTime() >= deadline) {
+                    logResult(deletedTokens, deletedSessions)
+                    return
+                }
+                val result = cleanupBatch.cleanBatch(BATCH_SIZE)
+                deletedTokens += result.deletedTokens
+                deletedSessions += result.deletedSessions
+                if (result.totalDeleted < BATCH_SIZE) {
+                    logResult(deletedTokens, deletedSessions)
+                    return
+                }
             }
-        } catch (ex: Exception) {
-            logger.error("Authentication state cleanup batch failed", ex)
+            logResult(deletedTokens, deletedSessions)
+        } catch (error: Exception) {
+            logger.error(
+                "Authentication state cleanup batch failed category={}",
+                error.javaClass.simpleName,
+            )
+        }
+    }
+
+    private fun logResult(deletedTokens: Int, deletedSessions: Int) {
+        if (deletedTokens > 0 || deletedSessions > 0) {
+            logger.info(
+                "Authentication state cleanup completed: tokens={}, sessions={}",
+                deletedTokens,
+                deletedSessions,
+            )
         }
     }
 
     private companion object {
         const val BATCH_SIZE = 100
+        const val MAX_BATCHES = 20
+        const val TIME_BUDGET_NANOS = 5_000_000_000L
     }
 }

@@ -10,10 +10,18 @@ import com.example.app.repository.AuthSessionRepository
 import com.example.app.repository.RefreshTokenRepository
 import com.example.app.repository.UserRepository
 import com.example.app.service.SessionTokenService
+import com.example.app.service.AuthenticationStateCleanupBatch
+import com.example.app.service.TokenCleanupJob
 import com.example.app.support.PostgresIntegrationTest
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationContext
 import java.time.Instant
@@ -27,6 +35,7 @@ class TokenCleanupIntegrationTest {
     @Autowired lateinit var sessions: AuthSessionRepository
     @Autowired lateinit var tokens: RefreshTokenRepository
     @Autowired lateinit var applicationContext: ApplicationContext
+    @Autowired lateinit var cleanupJob: TokenCleanupJob
 
     @Test
     fun `cleanup uses a dedicated transactional batch bean`() {
@@ -86,6 +95,47 @@ class TokenCleanupIntegrationTest {
 
         assertFalse(tokens.existsById(expired.id))
         assertFalse(sessions.existsById(session.id))
+    }
+
+    @Test
+    fun `scheduled cleanup drains more than one bounded batch`() {
+        val now = Instant.now()
+        val session = session(now, revoked = true)
+        repeat(101) {
+            token(session, RefreshTokenStatus.REVOKED, now.minusSeconds(1))
+        }
+
+        cleanupJob.cleanExpiredAuthenticationState()
+
+        assertEquals(0, tokens.findAllBySession_IdOrderByCreatedAtAsc(session.id).size)
+        assertFalse(sessions.existsById(session.id))
+    }
+
+    @Test
+    fun `cleanup job stops at twenty batches and at time budget`() {
+        val batch = mock(AuthenticationStateCleanupBatch::class.java)
+        `when`(batch.cleanBatch(100)).thenReturn(
+            AuthenticationStateCleanupBatch.CleanupResult(100, 0)
+        )
+        TokenCleanupJob(batch).cleanExpiredAuthenticationState { 0L }
+        verify(batch, times(20)).cleanBatch(100)
+
+        val timedBatch = mock(AuthenticationStateCleanupBatch::class.java)
+        val times = ArrayDeque(listOf(0L, 5_000_000_000L))
+        TokenCleanupJob(timedBatch).cleanExpiredAuthenticationState {
+            times.removeFirst()
+        }
+        verify(timedBatch, never()).cleanBatch(100)
+    }
+
+    @Test
+    fun `cleanup job stops after a batch failure`() {
+        val batch = mock(AuthenticationStateCleanupBatch::class.java)
+        `when`(batch.cleanBatch(100)).thenThrow(IllegalStateException("test failure"))
+
+        TokenCleanupJob(batch).cleanExpiredAuthenticationState { 0L }
+
+        verify(batch, times(1)).cleanBatch(100)
     }
 
     private fun session(now: Instant, revoked: Boolean = false): AuthSessionEntity {

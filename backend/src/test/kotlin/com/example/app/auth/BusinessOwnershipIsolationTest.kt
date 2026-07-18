@@ -71,7 +71,7 @@ class BusinessOwnershipIsolationTest {
     fun `cross user budget deletion is indistinguishable from missing budget`() {
         val owner = active()
         val other = active()
-        val category = "delete-isolated-${UUID.randomUUID()}"
+        val category = "delete-${UUID.randomUUID()}"
         setBudget(owner.accessToken, category, "100.00")
 
         val crossUser = mockMvc.delete("/api/budgets/$category") {

@@ -2,7 +2,6 @@ package com.example.app.repository
 
 import com.example.app.model.AuthSessionEntity
 import jakarta.persistence.LockModeType
-import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -24,17 +23,19 @@ interface AuthSessionRepository : JpaRepository<AuthSessionEntity, UUID> {
     @Query("SELECT session FROM AuthSessionEntity session WHERE session.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): AuthSessionEntity?
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(
-        """
-        SELECT session
-        FROM AuthSessionEntity session
-        WHERE session.revokedAt IS NOT NULL OR session.expiresAt <= :now
-        ORDER BY session.createdAt
-        """
+        value = """
+            SELECT *
+            FROM auth_sessions
+            WHERE revoked_at IS NOT NULL OR expires_at <= :now
+            ORDER BY created_at, id
+            FOR UPDATE SKIP LOCKED
+            LIMIT :limit
+        """,
+        nativeQuery = true,
     )
     fun findCleanupCandidates(
         @Param("now") now: Instant,
-        pageable: Pageable,
+        @Param("limit") limit: Int,
     ): List<AuthSessionEntity>
 }
