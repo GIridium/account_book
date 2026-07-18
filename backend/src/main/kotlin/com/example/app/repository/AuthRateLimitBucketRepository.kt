@@ -19,6 +19,8 @@ interface AuthRateLimitBucketRepository {
         minimumIntervalSeconds: Long,
     ): BucketDecision
 
+    fun deleteExpiredBatch(now: Instant, limit: Int): Int
+
     data class BucketDecision(
         val allowed: Boolean,
         val requestCount: Int,
@@ -65,6 +67,16 @@ class JdbcAuthRateLimitBucketRepository(
         ) { "Rate limit bucket update returned no decision" }
     }
 
+    override fun deleteExpiredBatch(now: Instant, limit: Int): Int {
+        require(limit in 1..100) { "Rate limit cleanup batch size is invalid" }
+        val parameters = MapSqlParameterSource()
+            .addValue("now", Timestamp.from(now))
+            .addValue("limit", limit)
+        return requireNotNull(
+            jdbcTemplate.queryForObject(CLEANUP_SQL, parameters, Int::class.java)
+        )
+    }
+
     private companion object {
         val SQL =
             """
@@ -100,6 +112,28 @@ class JdbcAuthRateLimitBucketRepository(
               AND bucket.window_started_at = :windowStart
               AND NOT EXISTS (SELECT 1 FROM attempted)
             LIMIT 1
+            """.trimIndent()
+
+        val CLEANUP_SQL =
+            """
+            WITH candidates AS (
+                SELECT action, dimension, key_mac, window_started_at
+                FROM auth_rate_limit_buckets
+                WHERE expires_at <= :now
+                ORDER BY expires_at, action, dimension, key_mac, window_started_at
+                FOR UPDATE SKIP LOCKED
+                LIMIT :limit
+            ),
+            deleted AS (
+                DELETE FROM auth_rate_limit_buckets bucket
+                USING candidates
+                WHERE bucket.action = candidates.action
+                  AND bucket.dimension = candidates.dimension
+                  AND bucket.key_mac = candidates.key_mac
+                  AND bucket.window_started_at = candidates.window_started_at
+                RETURNING 1
+            )
+            SELECT COUNT(*)::INTEGER FROM deleted
             """.trimIndent()
     }
 }

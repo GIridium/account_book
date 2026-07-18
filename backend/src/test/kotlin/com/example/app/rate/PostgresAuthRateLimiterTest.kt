@@ -2,9 +2,12 @@ package com.example.app.rate
 
 import com.example.app.config.AuthProperties
 import com.example.app.exception.RateLimitException
+import com.example.app.exception.AuthException
 import com.example.app.repository.AuthRateLimitBucketRepository
 import com.example.app.service.AuthAction
 import com.example.app.service.PostgresAuthRateLimiter
+import com.example.app.service.AuthRateLimitBucketTransaction
+import com.example.app.service.AuthRateLimitKeyHasher
 import com.example.app.support.PostgresIntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -114,7 +117,7 @@ class PostgresAuthRateLimiterTest {
     @Test
     fun `send and resend share email 3 per hour with sixty second minimum`() {
         val clock = MutableClock(Instant.parse("2026-07-18T08:00:00Z"))
-        val limiter = PostgresAuthRateLimiter(repository, properties, clock)
+        val limiter = limiter(clock)
         val email = randomSubject("mail")
 
         limiter.check(AuthAction.SEND_VERIFICATION, email, randomIp())
@@ -172,6 +175,9 @@ class PostgresAuthRateLimiterTest {
     @Test
     fun `repository failure never produces an allowed decision`() {
         val failingRepository = object : AuthRateLimitBucketRepository {
+            override fun deleteExpiredBatch(now: Instant, limit: Int): Int =
+                throw IllegalStateException("test repository unavailable")
+
             override fun consume(
                 action: String,
                 dimension: String,
@@ -184,14 +190,25 @@ class PostgresAuthRateLimiterTest {
             ): AuthRateLimitBucketRepository.BucketDecision =
                 throw IllegalStateException("test repository unavailable")
         }
-        val limiter = PostgresAuthRateLimiter(failingRepository, properties, Clock.systemUTC())
+        val limiter = PostgresAuthRateLimiter(
+            AuthRateLimitBucketTransaction(failingRepository),
+            AuthRateLimitKeyHasher(properties),
+            properties,
+            Clock.systemUTC(),
+        )
 
-        assertThrows(IllegalStateException::class.java) {
+        val error = assertThrows(AuthException::class.java) {
             limiter.check(AuthAction.REGISTER, randomSubject(), randomIp())
         }
+        assertEquals("AUTH_RATE_LIMIT_UNAVAILABLE", error.code)
     }
 
-    private fun limiter() = PostgresAuthRateLimiter(repository, properties, Clock.systemUTC())
+    private fun limiter(clock: Clock = Clock.systemUTC()) = PostgresAuthRateLimiter(
+        AuthRateLimitBucketTransaction(repository),
+        AuthRateLimitKeyHasher(properties),
+        properties,
+        clock,
+    )
 
     private fun randomSubject(prefix: String = "subject") = "$prefix-${UUID.randomUUID()}"
 

@@ -2,71 +2,82 @@ package com.example.app.service
 
 import com.example.app.config.AuthProperties
 import com.example.app.exception.RateLimitException
+import com.example.app.exception.AuthException
 import com.example.app.repository.AuthRateLimitBucketRepository
 import org.springframework.stereotype.Service
-import java.nio.charset.StandardCharsets
+import org.springframework.http.HttpStatus
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import kotlin.math.max
 
 @Service
 class PostgresAuthRateLimiter(
-    private val repository: AuthRateLimitBucketRepository,
+    private val bucketTransaction: AuthRateLimitBucketTransaction,
+    private val keyHasher: AuthRateLimitKeyHasher,
     private val properties: AuthProperties,
     private val clock: Clock,
 ) : AuthRateLimiter {
     override fun check(action: AuthAction, subject: String?, clientIp: String) {
-        properties.rateLimits.validate()
-        val rule = ruleFor(action)
-        val now = clock.instant()
-        val denials = mutableListOf<Long>()
+        try {
+            properties.rateLimits.validate()
+            val rule = ruleFor(action)
+            val now = clock.instant()
 
-        if (rule.subjectLimit != null) {
-            require(!subject.isNullOrBlank()) { "Rate limit subject is required for $action" }
-            val subjectDecision = consume(
+            val ipDecision = consume(
                 action = action,
-                dimension = IDENTIFIER_DIMENSION,
-                rawKey = subject,
+                dimension = IP_DIMENSION,
+                rawKey = clientIp,
                 now = now,
-                limit = rule.subjectLimit,
-                windowSeconds = rule.windowSeconds,
-                minimumIntervalSeconds = rule.minimumIntervalSeconds,
-            )
-            if (!subjectDecision.allowed) {
-                denials += retryAfter(
-                    decision = subjectDecision,
-                    now = now,
-                    windowSeconds = rule.windowSeconds,
-                    limit = rule.subjectLimit,
-                    minimumIntervalSeconds = rule.minimumIntervalSeconds,
-                )
-            }
-        }
-
-        val ipDecision = consume(
-            action = action,
-            dimension = IP_DIMENSION,
-            rawKey = clientIp,
-            now = now,
-            limit = rule.ipLimit,
-            windowSeconds = rule.windowSeconds,
-            minimumIntervalSeconds = 0,
-        )
-        if (!ipDecision.allowed) {
-            denials += retryAfter(
-                decision = ipDecision,
-                now = now,
-                windowSeconds = rule.windowSeconds,
                 limit = rule.ipLimit,
+                windowSeconds = rule.windowSeconds,
                 minimumIntervalSeconds = 0,
             )
-        }
+            if (!ipDecision.allowed) {
+                throw RateLimitException(
+                    retryAfter(
+                        decision = ipDecision,
+                        now = now,
+                        windowSeconds = rule.windowSeconds,
+                        limit = rule.ipLimit,
+                        minimumIntervalSeconds = 0,
+                    )
+                )
+            }
 
-        if (denials.isNotEmpty()) {
-            throw RateLimitException(denials.max())
+            if (rule.subjectLimit != null) {
+                require(!subject.isNullOrBlank()) { "Rate limit subject is required for $action" }
+                val subjectDecision = consume(
+                    action = action,
+                    dimension = IDENTIFIER_DIMENSION,
+                    rawKey = subject,
+                    now = now,
+                    limit = rule.subjectLimit,
+                    windowSeconds = rule.windowSeconds,
+                    minimumIntervalSeconds = rule.minimumIntervalSeconds,
+                )
+                if (!subjectDecision.allowed) {
+                    throw RateLimitException(
+                        retryAfter(
+                            decision = subjectDecision,
+                            now = now,
+                            windowSeconds = rule.windowSeconds,
+                            limit = rule.subjectLimit,
+                            minimumIntervalSeconds = rule.minimumIntervalSeconds,
+                        )
+                    )
+                }
+            }
+        } catch (error: RateLimitException) {
+            throw error
+        } catch (error: AuthException) {
+            throw error
+        } catch (_: Exception) {
+            throw AuthException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "AUTH_RATE_LIMIT_UNAVAILABLE",
+                "Authentication rate limiting is temporarily unavailable",
+            )
         }
     }
 
@@ -81,10 +92,10 @@ class PostgresAuthRateLimiter(
     ): AuthRateLimitBucketRepository.BucketDecision {
         val startSeconds = Math.floorDiv(now.epochSecond, windowSeconds) * windowSeconds
         val windowStart = Instant.ofEpochSecond(startSeconds)
-        return repository.consume(
+        return bucketTransaction.consume(
             action = action.name,
             dimension = dimension,
-            keyMac = hmac("$dimension:$rawKey"),
+            keyMac = keyHasher.hash(dimension, rawKey),
             windowStart = windowStart,
             windowEnd = windowStart.plusSeconds(windowSeconds),
             now = now,
@@ -110,17 +121,6 @@ class PostgresAuthRateLimiter(
         val roundedSeconds = duration.seconds + if (duration.nano > 0) 1 else 0
         return max(1, roundedSeconds)
     }
-
-    private fun hmac(value: String): ByteArray =
-        Mac.getInstance("HmacSHA256").run {
-            init(
-                SecretKeySpec(
-                    properties.rateLimitPepper.toByteArray(StandardCharsets.UTF_8),
-                    "HmacSHA256",
-                )
-            )
-            doFinal(value.toByteArray(StandardCharsets.UTF_8))
-        }
 
     private fun ruleFor(action: AuthAction): Rule {
         val configured = properties.rateLimits
