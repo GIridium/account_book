@@ -8,7 +8,7 @@ ALTER TABLE users
     ADD COLUMN updated_at TIMESTAMP WITH TIME ZONE;
 
 UPDATE users
-SET username_normalized = LOWER(BTRIM(username)),
+SET username_normalized = 'legacy:' || id::text,
     account_status = 'LEGACY',
     password_changed_at = created_at AT TIME ZONE 'UTC',
     updated_at = created_at AT TIME ZONE 'UTC';
@@ -23,7 +23,13 @@ ALTER TABLE users
     ADD CONSTRAINT uq_users_username_normalized UNIQUE (username_normalized),
     ADD CONSTRAINT uq_users_email_normalized UNIQUE (email_normalized),
     ADD CONSTRAINT ck_users_username_without_at
-        CHECK (POSITION('@' IN username) = 0 AND POSITION('@' IN username_normalized) = 0),
+        CHECK (
+            account_status = 'LEGACY'
+            OR (
+                POSITION('@' IN username) = 0
+                AND POSITION('@' IN username_normalized) = 0
+            )
+        ),
     ADD CONSTRAINT ck_users_account_status
         CHECK (account_status IN ('PENDING_VERIFICATION', 'ACTIVE', 'DISABLED', 'LEGACY')),
     ADD CONSTRAINT ck_users_email_pair
