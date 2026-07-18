@@ -68,6 +68,36 @@ class BusinessOwnershipIsolationTest {
     }
 
     @Test
+    fun `cross user budget deletion is indistinguishable from missing budget`() {
+        val owner = active()
+        val other = active()
+        val category = "delete-isolated-${UUID.randomUUID()}"
+        setBudget(owner.accessToken, category, "100.00")
+
+        val crossUser = mockMvc.delete("/api/budgets/$category") {
+            header("Authorization", "Bearer ${other.accessToken}")
+        }.andExpect {
+            resourceNotFound()
+        }.andReturn().response
+        val missing = mockMvc.delete("/api/budgets/$category-missing") {
+            header("Authorization", "Bearer ${other.accessToken}")
+        }.andExpect {
+            resourceNotFound()
+        }.andReturn().response
+
+        org.junit.jupiter.api.Assertions.assertEquals(crossUser.status, missing.status)
+        val crossUserJson = mapper.readTree(crossUser.contentAsString)
+        val missingJson = mapper.readTree(missing.contentAsString)
+        listOf("status", "code", "error", "message", "fieldErrors").forEach { field ->
+            org.junit.jupiter.api.Assertions.assertEquals(
+                crossUserJson[field],
+                missingJson[field],
+                "Mismatch in $field",
+            )
+        }
+    }
+
+    @Test
     fun `system category is shared but user category is owner only`() {
         val a = active()
         val b = active()

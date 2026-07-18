@@ -62,6 +62,48 @@ class AuthenticationMigrationTest {
     }
 
     @Test
+    fun `V3 case colliding usernames migrate to distinct legacy namespace`() = withSchema { context ->
+        context.flyway("3").migrate()
+
+        val aliceId = context.withConnection { connection ->
+            insertLegacyUser(connection, "Alice")
+        }
+        val lowerAliceId = context.withConnection { connection ->
+            insertLegacyUser(connection, "alice")
+        }
+
+        context.flyway().migrate()
+
+        context.withConnection { connection ->
+            assertLegacyIdentity(connection, aliceId, "Alice")
+            assertLegacyIdentity(connection, lowerAliceId, "alice")
+        }
+    }
+
+    @Test
+    fun `V3 username containing at sign migrates as legacy with business relationships`() = withSchema { context ->
+        context.flyway("3").migrate()
+
+        val legacyUserId = context.withConnection { connection ->
+            insertLegacyFixture(connection, "legacy@example.com")
+        }
+
+        context.flyway().migrate()
+
+        context.withConnection { connection ->
+            assertLegacyIdentity(connection, legacyUserId, "legacy@example.com")
+            assertEquals(
+                legacyUserId,
+                singleLong(connection, "SELECT user_id FROM bills WHERE remark = 'legacy bill'"),
+            )
+            assertEquals(
+                legacyUserId,
+                singleLong(connection, "SELECT user_id FROM budgets WHERE category_name = '餐饮'"),
+            )
+        }
+    }
+
+    @Test
     fun `V4 enforces normalized username and email uniqueness`() = withSchema { context ->
         context.flyway().migrate()
 
@@ -197,19 +239,11 @@ class AuthenticationMigrationTest {
         FlywaySchemaTestSupport(dataSource, environment).withRandomSchema(block)
     }
 
-    private fun insertLegacyFixture(connection: Connection): Long {
-        val userId = connection.prepareStatement(
-            """
-            INSERT INTO users (username, password_hash, nickname)
-            VALUES ('default_user', 'legacy-password-hash', 'Default User')
-            RETURNING id
-            """.trimIndent()
-        ).use { statement ->
-            statement.executeQuery().use { result ->
-                result.next()
-                result.getLong(1)
-            }
-        }
+    private fun insertLegacyFixture(
+        connection: Connection,
+        username: String = "default_user",
+    ): Long {
+        val userId = insertLegacyUser(connection, username)
 
         val categoryId = connection.prepareStatement(
             "SELECT id FROM categories WHERE name = '餐饮' AND user_id IS NULL LIMIT 1"
@@ -241,6 +275,48 @@ class AuthenticationMigrationTest {
         }
         return userId
     }
+
+    private fun insertLegacyUser(connection: Connection, username: String): Long =
+        connection.prepareStatement(
+            """
+            INSERT INTO users (username, password_hash, nickname)
+            VALUES (?, 'legacy-password-hash', ?)
+            RETURNING id
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, username)
+            statement.setString(2, username)
+            statement.executeQuery().use { result ->
+                result.next()
+                result.getLong(1)
+            }
+        }
+
+    private fun assertLegacyIdentity(connection: Connection, userId: Long, username: String) {
+        connection.prepareStatement(
+            """
+            SELECT username, username_normalized, account_status
+            FROM users
+            WHERE id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setLong(1, userId)
+            statement.executeQuery().use { result ->
+                assertTrue(result.next())
+                assertEquals(username, result.getString("username"))
+                assertEquals("legacy:$userId", result.getString("username_normalized"))
+                assertEquals("LEGACY", result.getString("account_status"))
+            }
+        }
+    }
+
+    private fun singleLong(connection: Connection, sql: String): Long =
+        connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { result ->
+                assertTrue(result.next())
+                result.getLong(1)
+            }
+        }
 
     private fun insertAuthUser(
         connection: Connection,

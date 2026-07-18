@@ -52,6 +52,37 @@ class PostgresAuthRateLimiterTest {
     }
 
     @Test
+    fun `ip denial creates no random subject bucket`() {
+        val limiter = limiter()
+        val sharedIp = randomIp()
+        val before = jdbcTemplate.queryForObject(
+            """
+            SELECT COUNT(*)
+            FROM auth_rate_limit_buckets
+            WHERE action = 'REGISTER' AND dimension = 'IDENTIFIER'
+            """.trimIndent(),
+            Int::class.java,
+        )!!
+
+        repeat(20) { index ->
+            limiter.check(AuthAction.REGISTER, randomSubject("amplification-$index"), sharedIp)
+        }
+        assertThrows(RateLimitException::class.java) {
+            limiter.check(AuthAction.REGISTER, randomSubject("amplification-denied"), sharedIp)
+        }
+
+        val after = jdbcTemplate.queryForObject(
+            """
+            SELECT COUNT(*)
+            FROM auth_rate_limit_buckets
+            WHERE action = 'REGISTER' AND dimension = 'IDENTIFIER'
+            """.trimIndent(),
+            Int::class.java,
+        )!!
+        assertEquals(20, after - before)
+    }
+
+    @Test
     fun `login forgot verification and refresh use confirmed thresholds`() {
         val limiter = limiter()
         repeat(10) { limiter.check(AuthAction.LOGIN, randomSubject("login"), randomIp()) }

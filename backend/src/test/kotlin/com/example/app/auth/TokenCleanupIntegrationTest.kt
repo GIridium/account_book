@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationContext
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -25,6 +26,12 @@ class TokenCleanupIntegrationTest {
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var sessions: AuthSessionRepository
     @Autowired lateinit var tokens: RefreshTokenRepository
+    @Autowired lateinit var applicationContext: ApplicationContext
+
+    @Test
+    fun `cleanup uses a dedicated transactional batch bean`() {
+        assertTrue(applicationContext.containsBean("authenticationStateCleanupBatch"))
+    }
 
     @Test
     fun `active used and revoked tokens remain before original expiry`() {

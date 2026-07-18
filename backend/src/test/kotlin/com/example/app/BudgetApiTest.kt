@@ -53,5 +53,16 @@ class BudgetApiTest {
         mockMvc.perform(
             delete("/api/budgets/{category}", category).header("Authorization", "Bearer $token")
         ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.message").value("Budget deleted"))
+    }
+
+    @Test
+    fun `delete missing budget returns resource not found`() {
+        val token = AuthTestData(mockMvc, fakeEmailSender).activeSession().accessToken
+        mockMvc.perform(
+            delete("/api/budgets/{category}", "missing-budget")
+                .header("Authorization", "Bearer $token")
+        ).andExpect(status().isNotFound)
+            .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
     }
 }

@@ -4,6 +4,7 @@ import com.example.app.config.AuthProperties
 import jakarta.mail.Session
 import jakarta.mail.internet.MimeMessage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
@@ -24,6 +25,14 @@ class SmtpEmailSenderTest {
         verify(javaMailSender).send(message)
         assertEquals("alice@example.com", message.allRecipients.single().toString())
         assertEquals("Verify your email", message.subject)
+    }
+
+    @Test
+    fun `authentication properties expose finite smtp timeout configuration`() {
+        val fields = AuthProperties::class.java.declaredFields.map { it.name }.toSet()
+        assertTrue("smtpConnectionTimeoutMillis" in fields)
+        assertTrue("smtpReadTimeoutMillis" in fields)
+        assertTrue("smtpWriteTimeoutMillis" in fields)
     }
 
     private fun authProperties() = AuthProperties(

@@ -60,25 +60,76 @@ class AuthConfigurationTest {
         }
     }
 
+    @Test
+    fun `rsa keys shorter than 2048 bits are rejected`() {
+        val weak = rsaKeyPair(1024)
+        assertThrows(IllegalArgumentException::class.java) {
+            JwtKeyMaterialLoader(
+                properties(
+                    privateKey = Base64.getEncoder().encodeToString(weak.private.encoded),
+                    publicKey = Base64.getEncoder().encodeToString(weak.public.encoded),
+                )
+            ).load()
+        }
+    }
+
+    @Test
+    fun `duplicate trusted kid is rejected before map construction`() {
+        val pair = rsaKeyPair()
+        val encodedPublic = Base64.getEncoder().encodeToString(pair.public.encoded)
+        assertThrows(IllegalArgumentException::class.java) {
+            JwtKeyMaterialLoader(
+                properties(
+                    privateKey = Base64.getEncoder().encodeToString(pair.private.encoded),
+                    publicKey = encodedPublic,
+                    publicKeys = listOf(
+                        AuthProperties.TrustedPublicKey("test-key", encodedPublic),
+                        AuthProperties.TrustedPublicKey("test-key", encodedPublic),
+                    ),
+                )
+            ).load()
+        }
+    }
+
+    @Test
+    fun `both peppers require 32 utf8 bytes and distinct values`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            properties(codePepper = "a".repeat(31)).validate()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            properties(rateLimitPepper = "界".repeat(10)).validate()
+        }
+        val shared = "s".repeat(32)
+        assertThrows(IllegalArgumentException::class.java) {
+            properties(codePepper = shared, rateLimitPepper = shared).validate()
+        }
+        properties(
+            codePepper = "c".repeat(32),
+            rateLimitPepper = "r".repeat(32),
+        ).validate()
+    }
+
     private fun properties(
         issuer: String = "https://issuer.test",
         activeKid: String = "test-key",
         privateKey: String = "invalid-unless-overridden",
         publicKey: String = "invalid-unless-overridden",
-        codePepper: String = "test-code-pepper",
-        rateLimitPepper: String = "test-rate-pepper",
+        codePepper: String = "test-code-pepper-value-32-bytes!!",
+        rateLimitPepper: String = "test-rate-pepper-value-32-bytes!!",
+        publicKeys: List<AuthProperties.TrustedPublicKey>? = null,
     ) = AuthProperties(
         jwtIssuer = issuer,
         jwtAudience = "account-book-api",
         jwtActiveKid = activeKid,
         jwtPrivateKeyPkcs8 = privateKey,
-        jwtPublicKeys = listOf(AuthProperties.TrustedPublicKey("test-key", publicKey)),
+        jwtPublicKeys = publicKeys
+            ?: listOf(AuthProperties.TrustedPublicKey("test-key", publicKey)),
         codePepper = codePepper,
         rateLimitPepper = rateLimitPepper,
         requireHttps = false,
         mailFrom = "noreply@example.test",
     )
 
-    private fun rsaKeyPair() =
-        KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    private fun rsaKeyPair(bits: Int = 2048) =
+        KeyPairGenerator.getInstance("RSA").apply { initialize(bits) }.generateKeyPair()
 }
