@@ -30,6 +30,11 @@ data class AuthProperties(
     val smtpConnectionTimeoutMillis: Int = 5000,
     val smtpReadTimeoutMillis: Int = 5000,
     val smtpWriteTimeoutMillis: Int = 5000,
+    val mailTaskThreads: Int = 4,
+    val mailTaskQueueCapacity: Int = 256,
+    @field:NotBlank
+    val mailTaskThreadNamePrefix: String = "auth-mail-",
+    val mailTaskShutdownAwaitSeconds: Int = 10,
     val trustedProxyAddresses: Set<String> = emptySet(),
     val rateLimits: RateLimitProperties = RateLimitProperties(),
 ) {
@@ -59,6 +64,14 @@ data class AuthProperties(
                 smtpWriteTimeoutMillis,
             ).all { it in 1..MAXIMUM_SMTP_TIMEOUT_MILLIS }
         ) { "Authentication SMTP timeouts must be between 1 and 30000 milliseconds" }
+        require(mailTaskThreads > 0) { "Authentication mail task thread count must be positive" }
+        require(mailTaskQueueCapacity > 0) { "Authentication mail task queue capacity must be positive" }
+        require(mailTaskThreadNamePrefix.isNotBlank()) {
+            "Authentication mail task thread name prefix is required"
+        }
+        require(mailTaskShutdownAwaitSeconds > 0) {
+            "Authentication mail task shutdown wait must be positive"
+        }
         rateLimits.validate()
     }
 

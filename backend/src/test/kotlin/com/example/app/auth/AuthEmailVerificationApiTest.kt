@@ -13,6 +13,7 @@ import com.example.app.support.AuthTestData
 import com.example.app.support.FakeEmailSender
 import com.example.app.support.PostgresIntegrationTest
 import com.example.app.support.TestAuthRateLimiter
+import com.example.app.support.TestAuthMailTaskDispatcher
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.BeforeEach
@@ -32,6 +33,7 @@ class AuthEmailVerificationApiTest {
     @Autowired lateinit var sessions: AuthSessionRepository
     @Autowired lateinit var refreshTokens: RefreshTokenRepository
     @Autowired lateinit var jwtTokenService: JwtTokenService
+    @Autowired lateinit var mailTaskDispatcher: TestAuthMailTaskDispatcher
 
     private lateinit var data: AuthTestData
 
@@ -39,6 +41,7 @@ class AuthEmailVerificationApiTest {
     fun reset() {
         fakeEmailSender.reset()
         rateLimiter.reset()
+        mailTaskDispatcher.reset()
         data = AuthTestData(mockMvc, fakeEmailSender)
     }
 
@@ -131,6 +134,7 @@ class AuthEmailVerificationApiTest {
             status { isAccepted() }
             jsonPath("$.message") { value("If the account is eligible, we will send an email") }
         }
+        mailTaskDispatcher.runAll()
 
         val replacement = fakeEmailSender.messages.last().code
         verify(registered.email, original).andExpect { status { isBadRequest() } }
@@ -142,12 +146,14 @@ class AuthEmailVerificationApiTest {
         val unknown = resend("unknown-${java.util.UUID.randomUUID()}@example.com")
             .andExpect { status { isAccepted() } }
             .andReturn().response.contentAsString
+        mailTaskDispatcher.runAll()
         val registered = data.register()
         rateLimiter.reset()
         fakeEmailSender.failVerification = true
         val failure = resend(registered.email)
             .andExpect { status { isAccepted() } }
             .andReturn().response.contentAsString
+        mailTaskDispatcher.runAll()
         assertEquals(unknown, failure)
     }
 

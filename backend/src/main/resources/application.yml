@@ -55,6 +55,10 @@ auth:
   smtp-connection-timeout-millis: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT:5000}
   smtp-read-timeout-millis: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT:5000}
   smtp-write-timeout-millis: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT:5000}
+  mail-task-threads: ${AUTH_MAIL_TASK_THREADS:4}
+  mail-task-queue-capacity: ${AUTH_MAIL_TASK_QUEUE_CAPACITY:256}
+  mail-task-thread-name-prefix: ${AUTH_MAIL_TASK_THREAD_NAME_PREFIX:auth-mail-}
+  mail-task-shutdown-await-seconds: ${AUTH_MAIL_TASK_SHUTDOWN_AWAIT_SECONDS:10}
 
 logging:
   level:

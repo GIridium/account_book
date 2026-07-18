@@ -25,12 +25,12 @@ class PasswordService(
     private val normalizer: IdentifierNormalizer,
     private val passwordHasher: PasswordHasher,
     private val challengeService: AuthChallengeService,
-    private val emailSender: EmailSender,
     private val rateLimiter: AuthRateLimiter,
     private val sessionTokenService: SessionTokenService,
     private val currentUserProvider: CurrentUserProvider,
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
+    private val mailTaskDispatcher: AuthMailTaskDispatcher,
 ) {
     fun logout() {
         sessionTokenService.revokeCurrentSession(
@@ -82,23 +82,7 @@ class PasswordService(
     fun forgotPassword(request: ForgotPasswordRequest, clientIp: String) {
         val email = normalizer.email(request.email)
         rateLimiter.check(AuthAction.FORGOT_PASSWORD, email, clientIp)
-        val pending = transactionTemplate.execute {
-            val user = users.findByEmailNormalized(email)
-                ?.takeIf { it.accountStatus == AccountStatus.ACTIVE }
-                ?: return@execute null
-            val now = clock.instant()
-            challenges.findCurrentForUpdate(
-                requireNotNull(user.id),
-                AuthChallengeType.PASSWORD_RESET,
-                PageRequest.of(0, 100),
-            ).forEach { it.consumedAt = now }
-            val created = challengeService.create(user, AuthChallengeType.PASSWORD_RESET)
-            challenges.flush()
-            PendingEmail(email, created.code)
-        }
-        if (pending != null) {
-            runCatching { emailSender.sendPasswordResetCode(pending.email, pending.code) }
-        }
+        mailTaskDispatcher.enqueue(AuthMailTask(AuthMailTaskType.PASSWORD_RESET, email))
     }
 
     fun resetPassword(request: ResetPasswordRequest, clientIp: String) {
@@ -175,7 +159,6 @@ class PasswordService(
         "The authentication challenge is invalid or expired",
     )
 
-    private data class PendingEmail(val email: String, val code: String)
     private data class Changed(
         val user: com.example.app.model.UserEntity,
         val credentials: SessionTokenService.SessionCredentials,

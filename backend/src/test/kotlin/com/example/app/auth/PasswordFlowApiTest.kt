@@ -9,6 +9,7 @@ import com.example.app.support.AuthTestData
 import com.example.app.support.FakeEmailSender
 import com.example.app.support.PostgresIntegrationTest
 import com.example.app.support.TestAuthRateLimiter
+import com.example.app.support.TestAuthMailTaskDispatcher
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -29,12 +30,14 @@ class PasswordFlowApiTest {
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var sessions: AuthSessionRepository
     @Autowired lateinit var challenges: AuthChallengeRepository
+    @Autowired lateinit var mailTaskDispatcher: TestAuthMailTaskDispatcher
     private val mapper = jacksonObjectMapper()
 
     @BeforeEach
     fun reset() {
         fakeEmailSender.reset()
         rateLimiter.reset()
+        mailTaskDispatcher.reset()
     }
 
     @Test
@@ -63,13 +66,37 @@ class PasswordFlowApiTest {
         val missing = forgot("missing-${UUID.randomUUID()}@example.com")
             .andExpect { status { isAccepted() } }
             .andReturn().response.contentAsString
+        mailTaskDispatcher.runAll()
         val active = activeSession()
         rateLimiter.reset()
         fakeEmailSender.failPasswordReset = true
         val failed = forgot(active.email)
             .andExpect { status { isAccepted() } }
             .andReturn().response.contentAsString
+        mailTaskDispatcher.runAll()
         assertEquals(missing, failed)
+    }
+
+    @Test
+    fun `forgot password queue rejection is generic for existing and missing accounts`() {
+        val active = activeSession()
+        rateLimiter.reset()
+        mailTaskDispatcher.reject()
+
+        val existing = forgot(active.email).andExpect {
+            status { isServiceUnavailable() }
+            jsonPath("$.code") { value("AUTH_ASYNC_UNAVAILABLE") }
+        }.andReturn().response.contentAsString
+        val missing = forgot("missing-${UUID.randomUUID()}@example.com").andExpect {
+            status { isServiceUnavailable() }
+            jsonPath("$.code") { value("AUTH_ASYNC_UNAVAILABLE") }
+        }.andReturn().response.contentAsString
+
+        val existingJson = mapper.readTree(existing)
+        val missingJson = mapper.readTree(missing)
+        assertEquals(existingJson["status"], missingJson["status"])
+        assertEquals(existingJson["code"], missingJson["code"])
+        assertEquals(existingJson["message"], missingJson["message"])
     }
 
     @Test
@@ -77,6 +104,7 @@ class PasswordFlowApiTest {
         val active = activeSession()
         rateLimiter.reset()
         forgot(active.email).andExpect { status { isAccepted() } }
+        mailTaskDispatcher.runAll()
         val code = fakeEmailSender.messages.last().code
         rateLimiter.reset()
 
@@ -106,6 +134,7 @@ class PasswordFlowApiTest {
 
         rateLimiter.reset()
         forgot(active.email).andExpect { status { isAccepted() } }
+        mailTaskDispatcher.runAll()
         val user = users.findByEmailNormalized(active.email)!!
         val attemptBefore = challenges.findAllByUser_IdAndTypeAndConsumedAtIsNull(
             user.id!!,

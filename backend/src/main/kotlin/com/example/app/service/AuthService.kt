@@ -37,6 +37,7 @@ class AuthService(
     private val sessionTokenService: SessionTokenService,
     private val currentUserProvider: CurrentUserProvider,
     private val emailDeliveryFailureReporter: EmailDeliveryFailureReporter,
+    private val mailTaskDispatcher: AuthMailTaskDispatcher,
 ) {
     private val dummyPasswordHash = passwordHasher.hash("dummy authentication password")
     fun register(request: RegisterRequest, clientIp: String): UserResponse {
@@ -135,23 +136,7 @@ class AuthService(
     fun resendVerification(request: ResendVerificationRequest, clientIp: String) {
         val email = normalizer.email(request.email)
         rateLimiter.check(AuthAction.SEND_VERIFICATION, email, clientIp)
-        val pending = transactionTemplate.execute {
-            val user = users.findByEmailNormalized(email)
-                ?.takeIf { it.accountStatus == AccountStatus.PENDING_VERIFICATION }
-                ?: return@execute null
-            val now = clock.instant()
-            challenges.findCurrentForUpdate(
-                requireNotNull(user.id),
-                AuthChallengeType.EMAIL_VERIFICATION,
-                PageRequest.of(0, 100),
-            ).forEach { it.consumedAt = now }
-            val created = challengeService.create(user, AuthChallengeType.EMAIL_VERIFICATION)
-            challenges.flush()
-            PendingEmail(email, created.code)
-        }
-        if (pending != null) {
-            runCatching { emailSender.sendVerificationCode(pending.email, pending.code) }
-        }
+        mailTaskDispatcher.enqueue(AuthMailTask(AuthMailTaskType.VERIFICATION_RESEND, email))
     }
 
     fun login(request: LoginRequest, clientIp: String): AuthTokenResponse {
@@ -223,8 +208,6 @@ class AuthService(
     )
 
     private data class Registered(val user: UserEntity, val code: String)
-    private data class PendingEmail(val email: String, val code: String)
-
     private sealed interface VerificationResult {
         data object Invalid : VerificationResult
         data class Success(
