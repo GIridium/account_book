@@ -36,6 +36,7 @@ class AuthService(
     private val clock: Clock,
     private val sessionTokenService: SessionTokenService,
     private val currentUserProvider: CurrentUserProvider,
+    private val emailDeliveryFailureReporter: EmailDeliveryFailureReporter,
 ) {
     private val dummyPasswordHash = passwordHasher.hash("dummy authentication password")
     fun register(request: RegisterRequest, clientIp: String): UserResponse {
@@ -74,7 +75,11 @@ class AuthService(
 
         try {
             emailSender.sendVerificationCode(emailNormalized, created.code)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            emailDeliveryFailureReporter.report(
+                EmailDeliveryAction.REGISTRATION_VERIFICATION,
+                error,
+            )
             throw AuthException(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "EMAIL_DELIVERY_UNAVAILABLE",

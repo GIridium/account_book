@@ -36,6 +36,9 @@ spring:
     properties:
       mail.smtp.auth: ${SMTP_AUTH:true}
       mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT:5000}
+      mail.smtp.timeout: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT:5000}
+      mail.smtp.writetimeout: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT:5000}
 
 auth:
   jwt-issuer: ${AUTH_JWT_ISSUER}
@@ -49,6 +52,9 @@ auth:
   rate-limit-pepper: ${AUTH_RATE_LIMIT_PEPPER}
   require-https: ${AUTH_REQUIRE_HTTPS:true}
   mail-from: ${AUTH_MAIL_FROM}
+  smtp-connection-timeout-millis: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT:5000}
+  smtp-read-timeout-millis: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT:5000}
+  smtp-write-timeout-millis: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT:5000}
 
 logging:
   level:

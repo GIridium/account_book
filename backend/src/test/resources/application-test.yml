@@ -19,7 +19,7 @@ auth:
   jwt-public-keys:
     - kid: test-key
       x509: test-key-material-is-generated-at-runtime
-  code-pepper: test-only-code-pepper
-  rate-limit-pepper: test-only-rate-limit-pepper
+  code-pepper: test-only-code-pepper-32-bytes-long
+  rate-limit-pepper: test-only-rate-limit-pepper-32-bytes
   require-https: false
   mail-from: noreply@example.test

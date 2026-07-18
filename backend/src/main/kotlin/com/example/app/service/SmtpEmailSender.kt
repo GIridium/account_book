@@ -1,6 +1,10 @@
 package com.example.app.service
 
 import com.example.app.config.AuthProperties
+import com.example.app.exception.EmailDeliveryException
+import com.example.app.exception.EmailDeliveryFailureCategory
+import org.springframework.mail.MailAuthenticationException
+import org.springframework.mail.MailException
 import org.springframework.mail.javamail.JavaMailSender
 import org.springframework.mail.javamail.MimeMessageHelper
 import org.springframework.stereotype.Service
@@ -19,13 +23,24 @@ class SmtpEmailSender(
     }
 
     private fun send(email: String, subject: String, text: String) {
-        val message = mailSender.createMimeMessage()
-        MimeMessageHelper(message, false, Charsets.UTF_8.name()).apply {
-            setFrom(properties.mailFrom)
-            setTo(email)
-            setSubject(subject)
-            setText(text, false)
+        try {
+            val message = mailSender.createMimeMessage()
+            MimeMessageHelper(message, false, Charsets.UTF_8.name()).apply {
+                setFrom(properties.mailFrom)
+                setTo(email)
+                setSubject(subject)
+                setText(text, false)
+            }
+            mailSender.send(message)
+        } catch (error: Exception) {
+            throw EmailDeliveryException(classify(error), error)
         }
-        mailSender.send(message)
     }
+
+    private fun classify(error: Exception): EmailDeliveryFailureCategory =
+        when (error) {
+            is MailAuthenticationException -> EmailDeliveryFailureCategory.AUTHENTICATION
+            is MailException -> EmailDeliveryFailureCategory.TRANSPORT
+            else -> EmailDeliveryFailureCategory.MESSAGE_BUILD
+        }
 }

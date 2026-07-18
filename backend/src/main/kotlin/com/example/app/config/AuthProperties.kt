@@ -27,6 +27,9 @@ data class AuthProperties(
     val requireHttps: Boolean = true,
     @field:NotBlank
     val mailFrom: String,
+    val smtpConnectionTimeoutMillis: Int = 5000,
+    val smtpReadTimeoutMillis: Int = 5000,
+    val smtpWriteTimeoutMillis: Int = 5000,
     val trustedProxyAddresses: Set<String> = emptySet(),
     val rateLimits: RateLimitProperties = RateLimitProperties(),
 ) {
@@ -39,9 +42,23 @@ data class AuthProperties(
         require(jwtPublicKeys.all { it.kid.isNotBlank() && it.x509.isNotBlank() }) {
             "Authentication public key entries must be complete"
         }
-        require(codePepper.isNotBlank()) { "Authentication code pepper is required" }
-        require(rateLimitPepper.isNotBlank()) { "Authentication rate limit pepper is required" }
+        require(codePepper.toByteArray(Charsets.UTF_8).size >= MINIMUM_PEPPER_BYTES) {
+            "Authentication code pepper must be at least 32 UTF-8 bytes"
+        }
+        require(rateLimitPepper.toByteArray(Charsets.UTF_8).size >= MINIMUM_PEPPER_BYTES) {
+            "Authentication rate limit pepper must be at least 32 UTF-8 bytes"
+        }
+        require(codePepper != rateLimitPepper) {
+            "Authentication peppers must be purpose-specific"
+        }
         require(mailFrom.isNotBlank()) { "Authentication mail sender is required" }
+        require(
+            listOf(
+                smtpConnectionTimeoutMillis,
+                smtpReadTimeoutMillis,
+                smtpWriteTimeoutMillis,
+            ).all { it in 1..MAXIMUM_SMTP_TIMEOUT_MILLIS }
+        ) { "Authentication SMTP timeouts must be between 1 and 30000 milliseconds" }
         rateLimits.validate()
     }
 
@@ -51,6 +68,11 @@ data class AuthProperties(
         @field:NotBlank
         val x509: String,
     )
+
+    private companion object {
+        const val MINIMUM_PEPPER_BYTES = 32
+        const val MAXIMUM_SMTP_TIMEOUT_MILLIS = 30_000
+    }
 
     data class RateLimitProperties(
         val registerSubjectLimit: Int = 3,

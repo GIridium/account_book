@@ -23,6 +23,9 @@ class JwtKeyMaterialLoader(
 ) {
     fun load(): JwtKeyMaterial {
         properties.validate()
+        require(properties.jwtPublicKeys.map { it.kid }.distinct().size == properties.jwtPublicKeys.size) {
+            "Authentication public key kids must be unique"
+        }
         return try {
             val keyFactory = KeyFactory.getInstance("RSA")
             val privateKey = keyFactory.generatePrivate(
@@ -34,6 +37,12 @@ class JwtKeyMaterialLoader(
                         X509EncodedKeySpec(Base64.getDecoder().decode(configured.x509))
                     ) as RSAPublicKey
                 )
+            }
+            require(privateKey.modulus.bitLength() >= MINIMUM_RSA_BITS) {
+                "Authentication private RSA key must be at least 2048 bits"
+            }
+            require(publicKeys.values.all { it.modulus.bitLength() >= MINIMUM_RSA_BITS }) {
+                "Authentication public RSA keys must be at least 2048 bits"
             }
             val activePublicKey = requireNotNull(publicKeys[properties.jwtActiveKid]) {
                 "Active authentication kid is not trusted"
@@ -60,6 +69,10 @@ class JwtKeyMaterialLoader(
             verify(signature)
         }
         require(valid) { "Authentication RSA private key does not match active public key" }
+    }
+
+    private companion object {
+        const val MINIMUM_RSA_BITS = 2048
     }
 }
 
