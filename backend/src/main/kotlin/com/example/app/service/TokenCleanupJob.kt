@@ -10,7 +10,7 @@ class TokenCleanupJob(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    @Scheduled(cron = "\${auth.cleanup.cron:0 17 3 * * *}", zone = "UTC")
+    @Scheduled(cron = "\${auth.cleanup.cron:0 0 * * * *}", zone = "UTC")
     fun cleanExpiredAuthenticationState() {
         cleanExpiredAuthenticationState(System::nanoTime)
     }
@@ -28,7 +28,7 @@ class TokenCleanupJob(
                 val result = cleanupBatch.cleanBatch(BATCH_SIZE)
                 deletedTokens += result.deletedTokens
                 deletedSessions += result.deletedSessions
-                if (result.totalDeleted < BATCH_SIZE) {
+                if (!result.mayHaveMoreCandidates(BATCH_SIZE)) {
                     logResult(deletedTokens, deletedSessions)
                     return
                 }

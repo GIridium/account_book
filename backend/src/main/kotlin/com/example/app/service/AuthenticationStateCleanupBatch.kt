@@ -17,35 +17,42 @@ class AuthenticationStateCleanupBatch(
     fun cleanBatch(batchSize: Int = 100): CleanupResult {
         require(batchSize in 1..1000) { "cleanup batch size is invalid" }
         val now = clock.instant()
-        var remaining = batchSize
         var deletedTokens = 0
-        refreshTokens.findExpiredForCleanup(now, remaining).forEach { token ->
+        val tokenCandidates = refreshTokens.findExpiredForCleanup(now, batchSize)
+        tokenCandidates.forEach { token ->
             if (!refreshTokens.existsByReplacedBy_Id(token.id)) {
                 refreshTokens.delete(token)
                 refreshTokens.flush()
                 deletedTokens += 1
-                remaining -= 1
             }
         }
 
         var deletedSessions = 0
-        if (remaining > 0) {
-            sessions.findCleanupCandidates(now, remaining).forEach { session ->
-                if (!refreshTokens.existsBySession_Id(session.id)) {
-                    sessions.delete(session)
-                    sessions.flush()
-                    deletedSessions += 1
-                    remaining -= 1
-                }
+        val sessionCandidates = sessions.findCleanupCandidates(now, batchSize)
+        sessionCandidates.forEach { session ->
+            if (!refreshTokens.existsBySession_Id(session.id)) {
+                sessions.delete(session)
+                sessions.flush()
+                deletedSessions += 1
             }
         }
-        return CleanupResult(deletedTokens, deletedSessions)
+        return CleanupResult(
+            deletedTokens = deletedTokens,
+            deletedSessions = deletedSessions,
+            tokenCandidates = tokenCandidates.size,
+            sessionCandidates = sessionCandidates.size,
+        )
     }
 
     data class CleanupResult(
         val deletedTokens: Int,
         val deletedSessions: Int,
+        val tokenCandidates: Int,
+        val sessionCandidates: Int,
     ) {
         val totalDeleted: Int = deletedTokens + deletedSessions
+
+        fun mayHaveMoreCandidates(batchSize: Int): Boolean =
+            tokenCandidates >= batchSize || sessionCandidates >= batchSize
     }
 }

@@ -25,10 +25,15 @@ interface AuthSessionRepository : JpaRepository<AuthSessionEntity, UUID> {
 
     @Query(
         value = """
-            SELECT *
-            FROM auth_sessions
-            WHERE revoked_at IS NOT NULL OR expires_at <= :now
-            ORDER BY created_at, id
+            SELECT session_row.*
+            FROM auth_sessions session_row
+            WHERE (session_row.revoked_at IS NOT NULL OR session_row.expires_at <= :now)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM refresh_tokens token
+                  WHERE token.session_id = session_row.id
+              )
+            ORDER BY session_row.created_at, session_row.id
             FOR UPDATE SKIP LOCKED
             LIMIT :limit
         """,

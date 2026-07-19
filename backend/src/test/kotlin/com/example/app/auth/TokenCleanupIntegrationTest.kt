@@ -24,6 +24,7 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationContext
+import org.springframework.scheduling.annotation.Scheduled
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -36,6 +37,16 @@ class TokenCleanupIntegrationTest {
     @Autowired lateinit var tokens: RefreshTokenRepository
     @Autowired lateinit var applicationContext: ApplicationContext
     @Autowired lateinit var cleanupJob: TokenCleanupJob
+    @Autowired lateinit var cleanupBatch: AuthenticationStateCleanupBatch
+
+    @Test
+    fun `scheduled cleanup defaults to hourly`() {
+        val scheduled = TokenCleanupJob::class.java
+            .getDeclaredMethod("cleanExpiredAuthenticationState")
+            .getAnnotation(Scheduled::class.java)
+
+        assertEquals("\${auth.cleanup.cron:0 0 * * * *}", scheduled.cron)
+    }
 
     @Test
     fun `cleanup uses a dedicated transactional batch bean`() {
@@ -112,10 +123,47 @@ class TokenCleanupIntegrationTest {
     }
 
     @Test
+    fun `one batch gives tokens and sessions independent one hundred candidate quotas`() {
+        val now = Instant.now()
+        val tokenSession = session(now)
+        repeat(100) {
+            token(tokenSession, RefreshTokenStatus.REVOKED, now.minusSeconds(1))
+        }
+        val sessionIds = (1..100).map {
+            session(now, revoked = true).id
+        }
+
+        val result = cleanupBatch.cleanBatch(100)
+
+        assertEquals(100, result.tokenCandidates)
+        assertEquals(100, result.sessionCandidates)
+        assertEquals(100, result.deletedTokens)
+        assertEquals(100, result.deletedSessions)
+        assertTrue(sessionIds.none(sessions::existsById))
+    }
+
+    @Test
+    fun `token empty cleanup continues across full session batches`() {
+        val now = Instant.now()
+        val sessionIds = (1..101).map {
+            session(now, revoked = true).id
+        }
+
+        cleanupJob.cleanExpiredAuthenticationState()
+
+        assertTrue(sessionIds.none(sessions::existsById))
+    }
+
+    @Test
     fun `cleanup job stops at twenty batches and at time budget`() {
         val batch = mock(AuthenticationStateCleanupBatch::class.java)
         `when`(batch.cleanBatch(100)).thenReturn(
-            AuthenticationStateCleanupBatch.CleanupResult(100, 0)
+            AuthenticationStateCleanupBatch.CleanupResult(
+                deletedTokens = 100,
+                deletedSessions = 100,
+                tokenCandidates = 100,
+                sessionCandidates = 100,
+            )
         )
         TokenCleanupJob(batch).cleanExpiredAuthenticationState { 0L }
         verify(batch, times(20)).cleanBatch(100)
