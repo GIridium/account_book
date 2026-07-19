@@ -27,7 +27,7 @@ $env:DB_PASSWORD = "<本地开发数据库密码>"
 
 `DB_URL`、`DB_USERNAME` 和 `DB_PASSWORD` 都是必填项；后端没有 localhost 或默认用户名回退。项目继续通过 Gradle Java 21 toolchain 要求 JDK 21，不依赖个人绝对 JDK 路径。
 
-认证配置同样 fail-closed：必须提供匹配的 RSA PKCS#8/X.509 密钥、issuer、audience、kid、独立验证码/限流 pepper、mail from 和 Spring Mail 配置。手工验证可将 SMTP 指向不可达 localhost，但不要调用注册、重发或忘记密码端点。
+认证配置同样 fail-closed：活动 RSA 私钥和所有受信任公钥至少 2048 位，`kid` 不得重复；`AUTH_CODE_PEPPER` 与 `AUTH_RATE_LIMIT_PEPPER` 必须用途隔离、不得回退或复用，且各自至少 32 UTF-8 字节。必须同时提供 issuer、audience、mail from 和 Spring Mail 配置。手工验证可将 SMTP 指向不可达 localhost，但不要调用注册、重发或忘记密码端点。
 
 ## 已实现认证边界
 
@@ -37,6 +37,11 @@ $env:DB_PASSWORD = "<本地开发数据库密码>"
 - Session 为 30 天滑动有效期；Refresh Token 严格轮换并保留重放检测链。
 - 邮箱验证返回 Token 并自动登录；密码重置返回 204 且不自动登录。
 - PostgreSQL 执行 email/identifier/Session 与 IP 双维度限流；没有 Redis。
+- 每次限流先在独立事务中提交 IP Bucket；IP 拒绝后不计算 subject HMAC，也不访问 subject Repository。数据库异常按 fail-closed 返回 503。
+- 重发验证邮件和忘记密码使用专用有界执行器，默认 4 个 `auth-mail-` 线程、队列 256、关闭等待 10 秒。请求线程只做 DTO 校验、邮箱规范化、限流和入队；成功入队统一 202，队列满或关闭统一 503 `AUTH_ASYNC_UNAVAILABLE`。
+- 后台任务使用独立 `TransactionTemplate` 查询账号并更新 challenge，事务提交后才调用 SMTP。不存在账号走同一任务和事务入口但不写入、不发信；后台失败不改变已返回的 202，用户可以重新请求。进程崩溃可能丢失已接受但尚未执行的任务。
+- 注册邮件继续同步发送；邮件不可用时注册返回 503。SMTP connection/read/write timeout 分别由 `SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT` 配置，默认均为 5000ms，允许范围为 1–30000ms。
+- 限流 Bucket 与 Token/Session 清理均使用小批量有界循环；每批由独立事务 Bean 执行，候选查询使用稳定顺序和 `FOR UPDATE SKIP LOCKED`，单次调度最多 20 批或 5 秒。
 - `default_user` 只保留为不可登录 LEGACY 历史主体。发布门禁：`LEGACY_DEFAULT_USER_REMOVAL`。
 
 ## 测试
@@ -57,6 +62,8 @@ test profile 不回退到普通 `DB_*`。数据库目标和实际数据库名会
 
 测试报告位于 `backend/build/reports/tests/test/index.html`。
 
+2026-07-19 审计验收在安全重建且标签验证通过的本项目 dev/test volume 上完成：dev/test 的 V1–V4 均各有一条成功记录，122 个后端测试连续运行两次均为 0 failures/0 errors，两次 `bootRun` 的 `/api/health` 均返回 200，31 字节 `AUTH_CODE_PEPPER` 的负向启动以非零状态拒绝且 8080 未监听。验收未调用任何真实邮件端点。
+
 ## 安全默认值
 
 - 默认不向 HTTP 响应返回堆栈或内部异常消息。
@@ -64,4 +71,5 @@ test profile 不回退到普通 `DB_*`。数据库目标和实际数据库名会
 - 默认关闭 Hibernate SQL 和参数绑定日志。
 - 默认不记录 Flyway 的完整 JDBC URL。
 - Flyway 默认校验 migration，并拒绝自动 baseline 非空的未知 Schema。
-- 服务端可以记录必要异常堆栈，但不主动记录请求体、Header、query string、密码、Token 或完整 JDBC URL。
+- 邮件失败日志只记录随机事件 ID、动作和异常类别，不记录邮箱、验证码、正文、凭据、Token 或原始异常消息。
+- 服务端可以记录必要异常堆栈，但不主动记录请求体、Header、query string、密码、Token、Pepper 或完整 JDBC URL。

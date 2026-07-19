@@ -61,6 +61,7 @@ backend/
 
 - `HealthController`、`TransactionController`、`BudgetController`。
 - `HealthService`、`TransactionService`、`BudgetService`。
+- 认证邮件使用专用有界执行器、`AuthMailTaskDispatcher` 和后台事务处理器；限流与认证状态清理使用独立批次事务 Bean。
 - Bill、Budget、Category、User、SavingGoal、SharedBook 等 Entity 或模型。
 - 对应的 JPA Repository。
 - 请求 DTO、类型明确的 `ApiErrorResponse` 和 `GlobalExceptionHandler`。
@@ -135,6 +136,7 @@ backend/
 - `spring.flyway.validate-on-migrate` 当前为 `true`，启动 migration 前校验历史和 checksum。
 - `spring.flyway.baseline-on-migrate` 当前为 `false`，不会自动接管非空且没有 Flyway history 的未知 Schema。
 - migration 的约束、索引、兼容性、回滚和生产执行流程仍需专项审查。
+- 当前未发布分支允许修正 V4：LEGACY 用户的 `username_normalized` 固定为不会碰撞的 `legacy:<userId>`，用户名不得包含 `@` 的约束只适用于非 LEGACY 用户；V1–V3 保持不变。
 
 ## 配置、环境与秘密
 
@@ -149,6 +151,8 @@ DB_PASSWORD
 - `DB_URL`、`DB_USERNAME` 和 `DB_PASSWORD` 都是必填项，没有 localhost 或默认用户名回退。
 - `application-test.yml` 只读取无默认值的 `TEST_DB_URL`、`TEST_DB_USERNAME` 和 `TEST_DB_PASSWORD`，不回退到普通 `DB_*`。
 - `backend/.env.example` 只说明 Windows 主机运行所需变量并提供安全占位值。
+- 活动 RSA 私钥和所有受信任公钥至少 2048 位，重复 `kid` 在构建 Map 前拒绝；验证码与限流两个 Pepper 各自至少 32 UTF-8 字节且不得复用。
+- SMTP connection/read/write timeout 默认均为 5000ms，配置范围为 1–30000ms。
 - Spring Boot 读取系统环境变量；项目没有配置自动加载根 `.env` 或 `backend/.env`。根 `.env` 只供 Docker Compose 使用。
 - `application.yml`、测试代码和仓库文档不得包含真实密码、Token 或 AI API Key。
 - 生产环境的秘密管理方式和最终部署平台尚未确定。
@@ -185,10 +189,19 @@ DB_PASSWORD
 - Access Token 为固定 RS256、15 分钟的无状态 JWT。普通业务请求只验证签名和 Claims，不查询 Session、Refresh Token、用户状态或 tokenVersion。
 - PostgreSQL Session 为 30 天滑动有效期；不透明 Refresh Token 只存 secret SHA-256，严格轮换并对 USED 重放撤销 Session。
 - 修改密码撤销旧 Session 并为当前设备创建新 Session；密码重置撤销全部 Session 且不自动登录。
-- PostgreSQL 对 email/identifier/Session 与 IP 实施双维度限流；验证码五次失败由 challenge 状态保证。
-- Transaction、Budget、Category 把 `sub=userId` 下推到 Repository；跨用户与不存在统一 404。
+- PostgreSQL 对 email/identifier/Session 与 IP 实施双维度限流；IP Bucket 先通过独立短事务消费并提交，IP 拒绝后不计算 subject HMAC 或访问 subject Repository；验证码五次失败由 challenge 状态保证。
+- 忘记密码与重发验证邮件的 HTTP 线程只执行 DTO、规范化、限流和有界入队。后台处理器使用独立 `TransactionTemplate` 查询用户并更新 challenge，提交后才发信；入队成功统一 202，队列满或关闭统一 503。注册发信仍同步。
+- 限流 Bucket 和认证 Token/Session 清理按每批最多 100、每次最多 20 批或 5 秒执行；每批为独立事务，候选查询使用 `FOR UPDATE SKIP LOCKED`。Refresh Token 的原始 `expiresAt`、自引用先后顺序和 Session 后置删除语义保持不变。
+- Transaction 与 Budget API 把 `sub=userId` 下推到 Repository；跨用户与不存在统一 404。Budget 删除成功保持 200 和 `{"message":"Budget deleted"}`，删除影响 0 行时统一返回 `RESOURCE_NOT_FOUND`。当前没有 Category API；交易写入只允许引用系统分类或当前用户拥有的分类。
 - `default_user` 只保留为不可登录 LEGACY 历史主体。发布门禁为 `LEGACY_DEFAULT_USER_REMOVAL`。
 - Android 凭据保存与刷新、共享账本授权和最终角色体系仍待后续阶段。
+
+## 认证审计验收
+
+- Task 2–6 的 PostgreSQL/Spring/Flyway 集成测试在正则受限的随机 `auth_audit_*` Schema 中执行并逐次清理，不使用 public Schema、Flyway repair 或 Flyway clean。
+- 2026-07-19 最终验收先确认临时 Schema 零残留以及 Compose project、service 和两个 volume 标签归属，再仅重建本项目 dev/test volume。
+- dev/test 的 Flyway V1–V4 均各有一条成功记录；122 个后端测试连续运行两次均为 0 failures/0 errors。
+- 两次 `bootRun` 的 `/api/health` 均返回 200；31 字节验证码 Pepper 的负向启动以非零状态拒绝，8080 未监听。启动日志秘密扫描通过，验收未调用真实邮件端点。
 
 ## AI 集成：待设计
 

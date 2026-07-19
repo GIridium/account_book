@@ -14,7 +14,10 @@
 - `DELETE /api/transactions/{id}` 成功时返回 `HTTP 204 No Content`。
 - 后端错误响应使用稳定 DTO，HTTP 500 不返回内部异常消息；默认关闭堆栈和 SQL 输出。
 - 后端提供 11 个 `/api/auth` 端点，使用 Argon2id、15 分钟 RS256 Access Token、30 天滑动 Session 和严格轮换的不透明 Refresh Token。
-- 邮箱验证成功自动登录；密码重置成功不自动登录。Transaction、Budget、Category 查询按 JWT `sub` 隔离。
+- 邮箱验证成功自动登录；密码重置成功不自动登录。Transaction 与 Budget API 按 JWT `sub` 隔离；当前没有 Category API。
+- 忘记密码和重发验证邮件只在请求线程完成规范化、双维度限流和有界入队：接受后统一返回 202，执行器不可用时统一返回 503，不在响应时序中查询账号或等待 SMTP。
+- 认证限流先在独立短事务中消费 IP Bucket，再消费 subject Bucket；IP 已拒绝时不计算或写入 subject。限流 Bucket、Refresh Token 和 Session 都由有界多批任务清理。
+- 2026-07-19 认证审计验收在重建后的独立 dev/test 数据库上完成：V1–V4 各一条成功记录，后端 122 个测试连续运行两次均为 0 failures/0 errors，两次 `bootRun` health 均为 200，弱 Pepper 启动被拒绝。
 
 ### 尚未完成
 
@@ -131,6 +134,8 @@ docker compose down
 
 除非明确接受删除本地数据，否则不要删除 `postgres_dev_data` 或 `postgres_test_data`。
 
+本分支在尚未发布时修正了 V4 的 LEGACY 历史兼容逻辑。本地重建 dev/test volume 只能在实现和提交完成后执行，并且必须先用 Compose project、service 数量及 `com.docker.compose.project` / `com.docker.compose.volume` 标签证明两个目标 volume 专属于本仓库；不得使用无范围的 `docker compose down -v`，也不得操作其他 Docker 项目资源。
+
 ## 后端启动
 
 以下代码块假设当前位于仓库根目录。
@@ -195,7 +200,7 @@ DB_PASSWORD
 
 项目没有配置让 Spring Boot 自动加载根 `.env` 或 `backend/.env`，因此后端变量应通过当前进程环境、IDE Run Configuration 或部署环境注入。根 `.env` 仅用于 Docker Compose。
 
-数据库结构由 Flyway migration 管理。默认启用 `validate-on-migrate` 并关闭 `baseline-on-migrate`：空数据库和已有 Flyway history 的数据库可以正常迁移，非空但未受 Flyway 管理的数据库会拒绝自动接管。已执行或已共享的旧 migration 不应被直接修改；结构变更应新增 migration。
+数据库结构由 Flyway migration 管理。默认启用 `validate-on-migrate` 并关闭 `baseline-on-migrate`：空数据库和已有 Flyway history 的数据库可以正常迁移，非空但未受 Flyway 管理的数据库会拒绝自动接管。V1–V3 不得修改；V4 的本次修正仅适用于尚未发布的当前分支，后续已经执行或共享的 migration 不应直接修改。
 
 ## 错误响应
 
