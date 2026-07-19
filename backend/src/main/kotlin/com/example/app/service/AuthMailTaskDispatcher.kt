@@ -39,5 +39,5 @@ class ExecutorAuthMailTaskDispatcher(
 fun authAsyncUnavailable() = AuthException(
     HttpStatus.SERVICE_UNAVAILABLE,
     "AUTH_ASYNC_UNAVAILABLE",
-    "Authentication request processing is temporarily unavailable",
+    "Unable to accept the request at this time. Please try again later.",
 )

@@ -64,19 +64,32 @@ class AuthAsyncMailApiTest {
 
         val existing = resend(registered.email).andExpect {
             status { isServiceUnavailable() }
+            jsonPath("$.status") { value(503) }
             jsonPath("$.code") { value("AUTH_ASYNC_UNAVAILABLE") }
+            jsonPath("$.error") { value("Service Unavailable") }
+            jsonPath("$.message") {
+                value("Unable to accept the request at this time. Please try again later.")
+            }
+            jsonPath("$.fieldErrors") { isArray() }
+            jsonPath("$.fieldErrors.length()") { value(0) }
         }.andReturn().response.contentAsString
         val missing = resend("missing-${UUID.randomUUID()}@example.com").andExpect {
             status { isServiceUnavailable() }
+            jsonPath("$.status") { value(503) }
             jsonPath("$.code") { value("AUTH_ASYNC_UNAVAILABLE") }
+            jsonPath("$.error") { value("Service Unavailable") }
+            jsonPath("$.message") {
+                value("Unable to accept the request at this time. Please try again later.")
+            }
+            jsonPath("$.fieldErrors") { isArray() }
+            jsonPath("$.fieldErrors.length()") { value(0) }
         }.andReturn().response.contentAsString
 
         val existingJson = mapper.readTree(existing)
         val missingJson = mapper.readTree(missing)
-        assertEquals(existingJson["status"], missingJson["status"])
-        assertEquals(existingJson["code"], missingJson["code"])
-        assertEquals(existingJson["message"], missingJson["message"])
-        assertEquals(existingJson["fieldErrors"], missingJson["fieldErrors"])
+        listOf("status", "code", "error", "message", "fieldErrors").forEach { field ->
+            assertEquals(existingJson[field], missingJson[field], "Mismatch in $field")
+        }
     }
 
     private fun resend(email: String) =

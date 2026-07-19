@@ -12,5 +12,4 @@ enum class EmailDeliveryFailureCategory {
 
 class EmailDeliveryException(
     val category: EmailDeliveryFailureCategory,
-    cause: Throwable? = null,
-) : RuntimeException("Email delivery failed", cause)
+) : RuntimeException("Email delivery failed")

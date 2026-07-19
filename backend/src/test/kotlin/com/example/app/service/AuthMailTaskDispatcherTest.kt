@@ -4,6 +4,7 @@ import com.example.app.config.AuthMailExecutorConfiguration
 import com.example.app.config.AuthProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.springframework.http.HttpStatus
 import org.mockito.Mockito.mock
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
@@ -31,9 +32,16 @@ class AuthMailTaskDispatcherTest {
                 ThreadPoolExecutor.AbortPolicy::class.java,
                 executor.threadPoolExecutor.rejectedExecutionHandler.javaClass,
             )
-            assertThrows(org.springframework.core.task.TaskRejectedException::class.java) {
-                executor.execute { }
+            val dispatcher = ExecutorAuthMailTaskDispatcher(
+                executor,
+                mock(AuthMailTaskProcessor::class.java),
+            )
+            val error = assertThrows(com.example.app.exception.AuthException::class.java) {
+                dispatcher.enqueue(
+                    AuthMailTask(AuthMailTaskType.VERIFICATION_RESEND, "a@example.com")
+                )
             }
+            assertUnavailable(error)
         } finally {
             release.countDown()
             executor.shutdown()
@@ -55,7 +63,16 @@ class AuthMailTaskDispatcherTest {
         val error = assertThrows(com.example.app.exception.AuthException::class.java) {
             dispatcher.enqueue(AuthMailTask(AuthMailTaskType.PASSWORD_RESET, "a@example.com"))
         }
+        assertUnavailable(error)
+    }
+
+    private fun assertUnavailable(error: com.example.app.exception.AuthException) {
         assertEquals("AUTH_ASYNC_UNAVAILABLE", error.code)
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.status)
+        assertEquals(
+            "Unable to accept the request at this time. Please try again later.",
+            error.message,
+        )
     }
 
     private fun properties(
