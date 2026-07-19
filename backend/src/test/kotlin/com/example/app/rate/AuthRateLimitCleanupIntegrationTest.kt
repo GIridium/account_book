@@ -30,18 +30,32 @@ class AuthRateLimitCleanupIntegrationTest {
     @Test
     fun `expired buckets are deleted in a bounded batch while live buckets remain`() {
         val now = Instant.now()
-        insertBucket(randomKey(), now.minusSeconds(120), now.minusSeconds(60))
-        insertBucket(randomKey(), now.minusSeconds(60), now.plusSeconds(60))
+        val expiredKey = randomKey()
+        val liveKey = randomKey()
+        try {
+            insertBucket(expiredKey, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(120))
+            insertBucket(liveKey, now.minusSeconds(60), now.plusSeconds(60))
 
-        assertEquals(1, bucketTransaction.deleteExpiredBatch(now, 100))
-        assertEquals(
-            1,
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM auth_rate_limit_buckets",
-                Int::class.java,
-            ),
-        )
+            assertEquals(1, bucketTransaction.deleteExpiredBatch(now, 1))
+            assertEquals(0, countByKey(expiredKey))
+            assertEquals(1, countByKey(liveKey))
+        } finally {
+            jdbcTemplate.update(
+                "DELETE FROM auth_rate_limit_buckets WHERE key_mac = ? OR key_mac = ?",
+                expiredKey,
+                liveKey,
+            )
+        }
     }
+
+    private fun countByKey(key: ByteArray): Int =
+        requireNotNull(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM auth_rate_limit_buckets WHERE key_mac = ?",
+                Int::class.java,
+                key,
+            )
+        )
 
     private fun insertBucket(key: ByteArray, startedAt: Instant, expiresAt: Instant) {
         jdbcTemplate.update(
