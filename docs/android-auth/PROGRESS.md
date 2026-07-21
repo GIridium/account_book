@@ -1,0 +1,77 @@
+# Android 认证执行进度
+
+本文件是追加式日志。新记录只能追加在文件末尾，不得改写历史记录。未执行测试必须记录原因；偏离设计必须先获确认并引用新的决策。
+
+## 记录模板
+
+### YYYY-MM-DD — 任务名称
+
+- 日期：
+- 分支：
+- BASE_SHA：
+- FINAL_HEAD：
+- 完成工作流和任务：
+- 修改文件范围：
+- 执行测试及结果：
+- 未执行测试及原因：
+- 偏离设计之处：
+- 新发现风险：
+- 当前阻断：
+- 下一任务：
+- 是否 push/merge：
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：
+- `LEGACY_DEFAULT_USER_REMOVAL`：
+
+## 2026-07-21 — 设计文档准备
+
+- 日期：2026-07-21
+- 分支：`feature/android-auth`
+- BASE_SHA：`01ea4563f146d9a2b9b517bfd1a4903910efc0a7`
+- FINAL_HEAD：在本次文档提交完成后记录于 Git 历史
+- 完成工作流和任务：建立 Android 认证正式设计与项目记忆结构；尚未实施任何代码工作流
+- 修改文件范围：仅 `docs/android-auth/` 与正式设计文档
+- 执行测试及结果：文档静态检查和 Git 范围检查将在提交前执行
+- 未执行测试及原因：按任务边界不运行 Docker、数据库迁移或业务测试；本轮没有代码、配置、依赖或 migration 变更
+- 偏离设计之处：无
+- 新发现风险：现有 Android 原型的启动即开库、全局 Repository、Float/Double 金额和更新失败后 create 已纳入设计风险
+- 当前阻断：无
+- 下一任务：由用户审核设计；审核通过后单独创建正式 implementation plan
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本阶段只建立门禁
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；继续保留既有门禁
+
+## 2026-07-21 — 幂等、Outbox 与全量 Pull 定向补充
+
+- 日期：2026-07-21
+- 分支：`feature/android-auth`
+- BASE_SHA：`9c9bfd390eef53dcea57d96622ffb5a990e9c4a8`
+- FINAL_HEAD：本记录所在的 amend 后文档提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：补充 WS-02、WS-08、WS-09 的幂等判定顺序、物理删除 404、实体级 Outbox 失败隔离与合并、全量快照 merge 设计；未实施代码工作流
+- 修改文件范围：正式设计及 `docs/android-auth/` 七份项目记忆文档
+- 执行测试及结果：文档占位、交叉引用、编号、UTF-8、尾随空白、秘密特征、提交范围和 `git diff --check` 静态检查
+- 未执行测试及原因：按任务边界不运行 Docker、数据库迁移、写数据库测试或业务测试；本轮没有代码、配置、依赖或 migration 变更
+- 偏离设计之处：无；保留认证、冷启动、每用户 Room、共享账本预留和五 Session 既有决策
+- 新发现风险：删除响应丢失、全局 Outbox 队头阻塞、全量 pull 误删、已发送 payload 改写、跨用户 404 误恢复已纳入 R-023 至 R-028
+- 当前阻断：无
+- 下一任务：由用户审核 amend 后文档；审核通过后再单独决定是否创建 implementation plan
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；状态不变
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
+## 2026-07-21 — DELETE 完成证据与完整快照一致性修订
+
+- 日期：2026-07-21
+- 分支：`feature/android-auth`
+- BASE_SHA：`e97ed40753e0e28eabe7d1e3ea2c867837d11815`
+- FINAL_HEAD：本记录所在的 amend 后文档提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：区分直接 DELETE 响应证据与完整快照缺失证据；定义逐实体类型的完整快照验收、失败隔离和 merge 边界；未实施任何代码工作流
+- 修改文件范围：正式设计及 `docs/android-auth/` 七份项目记忆文档
+- 执行测试及结果：文档交叉引用、编号、占位、UTF-8、尾随空白、秘密特征、提交范围和 `git diff --check` 静态检查
+- 未执行测试及原因：按任务边界不运行 Docker、数据库或业务测试；本轮没有代码、测试代码、配置、依赖或 migration 变更
+- 偏离设计之处：无；修复第 10.4 与 13.5 节之间的证据类型矛盾，未放宽 userId、Room、remoteId 或曾确认同步要求
+- 新发现风险：不完整快照批量误删与实体类型部分成功误当空结果已纳入 R-029、R-030
+- 当前阻断：无
+- 下一任务：由用户审核 amend 后文档
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；状态不变
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
