@@ -16,10 +16,12 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
+import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.util.UUID
 
 @PostgresIntegrationTest
+@Transactional
 class BusinessOwnershipIsolationTest {
     @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var fakeEmailSender: FakeEmailSender
