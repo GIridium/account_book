@@ -112,6 +112,24 @@
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
 
+## 2026-07-24 — Task 06 Budget V5 幂等、版本与删除契约
+
+- 日期：2026-07-24
+- 分支：`feature/android-auth`
+- BASE_SHA：Task 05 提交；完整 SHA 以 Git 历史为准
+- FINAL_HEAD：本记录所在 Task 06 提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：WS-02 / Task 06；Budget 以当前 userId、`personal` bookKey 和 categoryCode 唯一定位，实现新建 `expectedVersion=0`、mutation-first 幂等、版本冲突、可访问分类校验和带版本的物理删除
+- 修改文件范围：Budget Controller/Service/DTO/model/repository、`CanonicalBudgetState`、Budget API 测试、ownership 测试 V5 适配和本追加式进度记录
+- 执行测试及结果：Budget 5、ownership 4、Transaction 回归 5，共 14 tests、0 failures、0 errors、0 skipped；同一定向套件连续两轮通过，运行前后 users、用户分类、bills、budgets、sessions 聚合计数完全不变
+- 未执行测试及原因：完整后端双轮测试和 Session 并发重复测试按 Task 07 后统一门禁执行；未运行 Android 或 Task 08
+- 偏离设计之处：无；缺失 expectedVersion 被拒绝，同 mutation 不同内容返回 `IDEMPOTENCY_CONFLICT`，版本不符返回 `VERSION_CONFLICT`，跨用户和不存在统一 404，成功删除保持 200 与 `Budget deleted`
+- 新发现风险：无；Budget 响应不再暴露旧 category 名称字段，金额继续使用精确十进制
+- 当前阻断：无；`postgres-test` 最终 healthy
+- 下一任务：Task 07 每用户最多五个有效设备 Session
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
 ## 2026-07-24 — Task 05 Transaction V5 幂等、版本与删除契约
 
 - 日期：2026-07-24

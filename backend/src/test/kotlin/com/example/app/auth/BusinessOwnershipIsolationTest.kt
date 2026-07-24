@@ -61,16 +61,16 @@ class BusinessOwnershipIsolationTest {
     fun `budgets are isolated by current user`() {
         val a = active()
         val b = active()
-        val category = "isolated-${UUID.randomUUID()}"
+        val category = "expense.food"
         setBudget(a.accessToken, category, "100.00")
         setBudget(b.accessToken, category, "200.00")
         mockMvc.get("/api/budgets") { header("Authorization", "Bearer ${a.accessToken}") }.andExpect {
             status { isOk() }
-            jsonPath("$[?(@.category == '$category')].limit") { value(100.00) }
+            jsonPath("$[?(@.categoryCode == '$category')].limit") { value(100.00) }
         }
         mockMvc.get("/api/budgets") { header("Authorization", "Bearer ${b.accessToken}") }.andExpect {
             status { isOk() }
-            jsonPath("$[?(@.category == '$category')].limit") { value(200.00) }
+            jsonPath("$[?(@.categoryCode == '$category')].limit") { value(200.00) }
         }
     }
 
@@ -78,16 +78,22 @@ class BusinessOwnershipIsolationTest {
     fun `cross user budget deletion is indistinguishable from missing budget`() {
         val owner = active()
         val other = active()
-        val category = "delete-${UUID.randomUUID()}"
+        val category = "expense.transport"
         setBudget(owner.accessToken, category, "100.00")
 
         val crossUser = mockMvc.delete("/api/budgets/$category") {
             header("Authorization", "Bearer ${other.accessToken}")
+            param("bookKey", "personal")
+            param("mutationId", UUID.randomUUID().toString())
+            param("expectedVersion", "1")
         }.andExpect {
             resourceNotFound()
         }.andReturn().response
         val missing = mockMvc.delete("/api/budgets/$category-missing") {
             header("Authorization", "Bearer ${other.accessToken}")
+            param("bookKey", "personal")
+            param("mutationId", UUID.randomUUID().toString())
+            param("expectedVersion", "1")
         }.andExpect {
             resourceNotFound()
         }.andReturn().response
@@ -165,7 +171,15 @@ class BusinessOwnershipIsolationTest {
         mockMvc.post("/api/budgets") {
             header("Authorization", "Bearer $token")
             contentType = MediaType.APPLICATION_JSON
-            content = """{"category":"$category","limit":$limit}"""
+            content = """
+                {
+                  "bookKey":"personal",
+                  "categoryCode":"$category",
+                  "limit":$limit,
+                  "mutationId":"${UUID.randomUUID()}",
+                  "expectedVersion":0
+                }
+            """.trimIndent()
         }.andExpect { status { isOk() } }
     }
 

@@ -54,5 +54,13 @@ class BudgetEntity(
 
     @Column(name = "updated_at")
     var updatedAt: Instant? = null
-)
+) {
+    fun toBudget() = Budget(
+        bookKey = bookKey,
+        categoryCode = categoryCode,
+        limit = limitAmount,
+        version = version,
+        lastMutationId = lastMutationId,
+    )
+}
 
