@@ -112,6 +112,24 @@
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
 
+## 2026-07-24 — Task 04 当前用户 Category 查询契约
+
+- 日期：2026-07-24
+- 分支：`feature/android-auth`
+- BASE_SHA：`4839f7534782cf06e77fed0850385553623a8e7b`
+- FINAL_HEAD：本记录所在 Task 04 提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：WS-02 / Task 04；新增认证只读 `GET /api/categories`，仅返回系统分类与当前用户分类的 code/name/type/icon，并按 code 稳定排序
+- 修改文件范围：Category Controller/Service/Response、CategoryRepository、SecurityConfig、CategoryApiTest 和本追加式进度记录
+- 执行测试及结果：Category 3、ownership 4、SecurityConfig 3，共 10 tests、0 failures、0 errors、0 skipped；目标测试前后 users、用户分类、bills、budgets、sessions 聚合计数增量均为 0
+- 未执行测试及原因：完整后端双轮测试按 Task 07 后统一门禁执行；未运行 Android 或 Task 05～07 测试
+- 偏离设计之处：无；未返回数据库 ID/owner，未增加 Category 写 API、共享账本或逐请求 Session 查询
+- 新发现风险：未映射 Category POST 原先会被通用异常处理成 500；已在允许的 SecurityConfig 范围明确拒绝所有非 GET Category 请求并返回 403
+- 当前阻断：无
+- 下一任务：Task 05 Transaction V5 契约
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
 ## 2026-07-24 — Task 03 V5 Schema、历史回填与持久化模型
 
 - 日期：2026-07-24

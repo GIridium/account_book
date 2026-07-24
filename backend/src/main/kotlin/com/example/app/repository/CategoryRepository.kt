@@ -39,7 +39,7 @@ interface CategoryRepository : JpaRepository<CategoryEntity, Long> {
         """
         SELECT category FROM CategoryEntity category
         WHERE category.user IS NULL OR category.user.id = :userId
-        ORDER BY category.name
+        ORDER BY category.code
         """
     )
     fun findAllAccessibleByUserId(@Param("userId") userId: Long): List<CategoryEntity>

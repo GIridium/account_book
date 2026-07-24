@@ -44,6 +44,8 @@ class SecurityConfig(
                     "/api/auth/forgot-password",
                     "/api/auth/reset-password",
                 ).permitAll()
+                it.requestMatchers(HttpMethod.GET, "/api/categories").hasAuthority("SCOPE_account:read")
+                it.requestMatchers("/api/categories", "/api/categories/**").denyAll()
                 it.requestMatchers(HttpMethod.GET, "/api/**").hasAuthority("SCOPE_account:read")
                 it.requestMatchers("/api/**").hasAuthority("SCOPE_account:write")
                 it.anyRequest().permitAll()
