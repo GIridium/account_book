@@ -93,3 +93,21 @@
 - 是否 push/merge：不 push、不 merge
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 只记录旧 `account_book_db` 源码事实，未打开、读取、上传或删除旧库
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
+## 2026-07-24 — Task 02 V5 migration 失败契约
+
+- 日期：2026-07-24
+- 分支：`feature/android-auth`
+- BASE_SHA：`79a7ad572dc54dfb9f62c44db106e20ad26bde02`
+- FINAL_HEAD：本记录所在 Task 02 提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：WS-02 / Task 02；建立 V5 空库、V4 历史回填、确定性 UUID、业务唯一约束、无效历史 Budget 原子失败和 V1～V4 checksum 契约；未开始 Task 03
+- 修改文件范围：新增 `backend/src/test/kotlin/com/example/app/migration/AndroidSyncV5MigrationTest.kt`，扩展 `backend/src/test/kotlin/com/example/app/migration/FlywaySchemaTestSupport.kt`，并追加本文件
+- 执行测试及结果：`.\gradlew.bat test --tests "com.example.app.migration.AndroidSyncV5MigrationTest" --rerun-tasks --console=plain` 为 5 tests、5 failures、0 errors、0 skipped；预期红灯分别证明当前最高 migration 仍为 V4、V5 列不存在、无效历史 Budget 尚不会使 V5 失败；安全校验通过且 `auth_migration_%` 随机 schema 残留为 0
+- 未执行测试及原因：Task 02 只建立预期红灯契约，按批准计划不运行完整后端回归；Task 03 实现 V5 后再运行绿色 migration 与 schema validation
+- 偏离设计之处：无；测试只使用 `postgres-test`/`TEST_DB_*`，没有读取 `.env`、使用 `DB_*`、执行 clean/repair 或操作 volume
+- 新发现风险：Kotlin daemon 首次编译会话失效后由 Gradle 自动回退到进程内编译，测试仍正常执行并产生预期功能红灯；不影响数据库安全结论
+- 当前阻断：无；红灯原因仅为 Task 03 尚未实现的 V5 功能
+- 下一任务：Task 03，实现 V5 Schema、历史回填与持久化模型
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变

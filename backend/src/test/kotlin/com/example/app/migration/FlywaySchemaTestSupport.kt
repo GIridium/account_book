@@ -12,10 +12,11 @@ class FlywaySchemaTestSupport(
     private val dataSource: DataSource,
     environment: Environment,
 ) {
+    private val testDatabaseUrl = environment.getRequiredProperty("TEST_DB_URL")
+
     init {
-        val jdbcUrl = environment.getRequiredProperty("TEST_DB_URL")
         val username = environment.getRequiredProperty("TEST_DB_USERNAME")
-        TestDatabaseTargetValidator.validate(jdbcUrl, username)
+        TestDatabaseTargetValidator.validate(testDatabaseUrl, username)
 
         val actualDatabase = dataSource.connection.use { connection ->
             connection.createStatement().use { statement ->
@@ -33,21 +34,33 @@ class FlywaySchemaTestSupport(
     }
 
     fun withRandomSchema(block: (SchemaContext) -> Unit) {
-        val schema = "auth_migration_" + UUID.randomUUID().toString().replace("-", "")
-        require(SCHEMA_PATTERN.matches(schema))
+        synchronized(TEST_DB_URL_LOCK) {
+            val schema = "auth_migration_" + UUID.randomUUID().toString().replace("-", "")
+            requireSafeSchema(schema)
+            val previousTestDatabaseUrl = System.getProperty("TEST_DB_URL")
+            val schemaScopedUrl = testDatabaseUrl +
+                if (testDatabaseUrl.contains("?")) "&currentSchema=$schema" else "?currentSchema=$schema"
 
-        dataSource.connection.use { connection ->
-            connection.createStatement().use { statement ->
-                statement.execute("""CREATE SCHEMA "$schema"""")
-            }
-        }
-
-        try {
-            block(SchemaContext(schema, dataSource))
-        } finally {
             dataSource.connection.use { connection ->
                 connection.createStatement().use { statement ->
-                    statement.execute("""DROP SCHEMA "$schema" CASCADE""")
+                    statement.execute("""CREATE SCHEMA "$schema"""")
+                }
+            }
+
+            try {
+                System.setProperty("TEST_DB_URL", schemaScopedUrl)
+                block(SchemaContext(schema, dataSource))
+            } finally {
+                if (previousTestDatabaseUrl == null) {
+                    System.clearProperty("TEST_DB_URL")
+                } else {
+                    System.setProperty("TEST_DB_URL", previousTestDatabaseUrl)
+                }
+                requireSafeSchema(schema)
+                dataSource.connection.use { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.execute("""DROP SCHEMA "$schema" CASCADE""")
+                    }
                 }
             }
         }
@@ -90,5 +103,12 @@ class FlywaySchemaTestSupport(
 
     private companion object {
         val SCHEMA_PATTERN = Regex("""auth_migration_[0-9a-f]{32}""")
+        val TEST_DB_URL_LOCK = Any()
+
+        fun requireSafeSchema(schema: String) {
+            require(SCHEMA_PATTERN.matches(schema)) {
+                "Refusing to create or drop an unexpected migration test schema."
+            }
+        }
     }
 }
