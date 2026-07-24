@@ -37,7 +37,7 @@ class BusinessOwnershipIsolationTest {
         val a = active()
         val b = active()
         val systemCategory = categories.findByName("餐饮")!!
-        val id = createTransaction(a.accessToken, systemCategory.id!!)
+        val id = createTransaction(a.accessToken, systemCategory.code)
 
         mockMvc.get("/api/transactions") { header("Authorization", "Bearer ${b.accessToken}") }.andExpect {
             status { isOk() }
@@ -47,9 +47,14 @@ class BusinessOwnershipIsolationTest {
         mockMvc.put("/api/transactions/$id") {
             header("Authorization", "Bearer ${b.accessToken}")
             contentType = MediaType.APPLICATION_JSON
-            content = transactionJson(systemCategory.id!!)
+            content = transactionUpdateJson(systemCategory.code)
         }.andExpect { resourceNotFound() }
-        mockMvc.delete("/api/transactions/$id") { header("Authorization", "Bearer ${b.accessToken}") }.andExpect { resourceNotFound() }
+        mockMvc.delete("/api/transactions/$id") {
+            header("Authorization", "Bearer ${b.accessToken}")
+            param("bookKey", "personal")
+            param("mutationId", UUID.randomUUID().toString())
+            param("expectedVersion", "1")
+        }.andExpect { resourceNotFound() }
     }
 
     @Test
@@ -111,29 +116,49 @@ class BusinessOwnershipIsolationTest {
             )
         )
         val system = categories.findByName("餐饮")!!
-        createTransaction(a.accessToken, system.id!!)
-        createTransaction(b.accessToken, system.id!!)
-        createTransaction(a.accessToken, owned.id!!)
+        createTransaction(a.accessToken, system.code)
+        createTransaction(b.accessToken, system.code)
+        createTransaction(a.accessToken, owned.code)
         mockMvc.post("/api/transactions") {
             header("Authorization", "Bearer ${b.accessToken}")
             contentType = MediaType.APPLICATION_JSON
-            content = transactionJson(owned.id!!)
+            content = transactionCreateJson(owned.code)
         }.andExpect { resourceNotFound() }
     }
 
     private fun active() = AuthTestData(mockMvc, fakeEmailSender).activeSession()
 
-    private fun createTransaction(token: String, categoryId: Long): Long {
+    private fun createTransaction(token: String, categoryCode: String): Long {
         val response = mockMvc.post("/api/transactions") {
             header("Authorization", "Bearer $token")
             contentType = MediaType.APPLICATION_JSON
-            content = transactionJson(categoryId)
+            content = transactionCreateJson(categoryCode)
         }.andExpect { status { isCreated() } }.andReturn().response
         return mapper.readTree(response.contentAsString)["id"].asLong()
     }
 
-    private fun transactionJson(categoryId: Long) = """
-        {"amount":12.34,"categoryId":$categoryId,"date":"${LocalDate.now()}","remark":"ownership"}
+    private fun transactionCreateJson(categoryCode: String) = """
+        {
+          "bookKey":"personal",
+          "clientTransactionId":"${UUID.randomUUID()}",
+          "mutationId":"${UUID.randomUUID()}",
+          "amount":12.34,
+          "categoryCode":"$categoryCode",
+          "date":"${LocalDate.now()}",
+          "remark":"ownership"
+        }
+    """.trimIndent()
+
+    private fun transactionUpdateJson(categoryCode: String) = """
+        {
+          "bookKey":"personal",
+          "mutationId":"${UUID.randomUUID()}",
+          "expectedVersion":1,
+          "amount":12.34,
+          "categoryCode":"$categoryCode",
+          "date":"${LocalDate.now()}",
+          "remark":"ownership"
+        }
     """.trimIndent()
 
     private fun setBudget(token: String, category: String, limit: String) {

@@ -1,7 +1,9 @@
 package com.example.app.repository
 
 import com.example.app.model.BillEntity
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
@@ -13,20 +15,41 @@ interface BillRepository : JpaRepository<BillEntity, Long> {
         """
         SELECT b FROM BillEntity b
         LEFT JOIN FETCH b.category
-        WHERE b.user.id = :userId
+        WHERE b.user.id = :userId AND b.bookKey = :bookKey
         ORDER BY b.billDate DESC
         """
     )
-    fun findAllWithDetailsByUserId(@Param("userId") userId: Long): List<BillEntity>
+    fun findAllWithDetailsByUserIdAndBookKey(
+        @Param("userId") userId: Long,
+        @Param("bookKey") bookKey: String,
+    ): List<BillEntity>
 
     @Query(
         """
         SELECT b FROM BillEntity b
         LEFT JOIN FETCH b.category
-        WHERE b.id = :id AND b.user.id = :userId
+        WHERE b.id = :id AND b.user.id = :userId AND b.bookKey = :bookKey
         """
     )
-    fun findByIdAndUserId(@Param("id") id: Long, @Param("userId") userId: Long): BillEntity?
+    fun findByIdAndUserIdAndBookKey(
+        @Param("id") id: Long,
+        @Param("userId") userId: Long,
+        @Param("bookKey") bookKey: String,
+    ): BillEntity?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+        """
+        SELECT b FROM BillEntity b
+        LEFT JOIN FETCH b.category
+        WHERE b.id = :id AND b.user.id = :userId AND b.bookKey = :bookKey
+        """
+    )
+    fun findForMutation(
+        @Param("id") id: Long,
+        @Param("userId") userId: Long,
+        @Param("bookKey") bookKey: String,
+    ): BillEntity?
 
     fun findByUser_IdAndBookKeyAndClientTransactionId(
         userId: Long,
@@ -34,6 +57,10 @@ interface BillRepository : JpaRepository<BillEntity, Long> {
         clientTransactionId: UUID,
     ): BillEntity?
 
-    fun existsByIdAndUser_Id(id: Long, userId: Long): Boolean
+    fun countByUser_IdAndBookKeyAndClientTransactionId(
+        userId: Long,
+        bookKey: String,
+        clientTransactionId: UUID,
+    ): Long
 }
 

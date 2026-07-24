@@ -10,7 +10,6 @@ data class Transaction(
     val bookKey: String,
     val clientTransactionId: UUID,
     val amount: BigDecimal,
-    val categoryId: Long,
     val categoryCode: String,
     val categoryName: String,
     val type: String,

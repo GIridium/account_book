@@ -112,6 +112,24 @@
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
 
+## 2026-07-24 — Task 05 Transaction V5 幂等、版本与删除契约
+
+- 日期：2026-07-24
+- 分支：`feature/android-auth`
+- BASE_SHA：`b9155f623b00586f4b5fdcf57c3140eba430ea6b`
+- FINAL_HEAD：本记录所在 Task 05 提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：WS-02 / Task 05；Transaction create/update/delete/list/detail 升级为 personal bookKey、clientTransactionId 创建幂等、mutation-first 更新、强制 expectedVersion 和物理删除契约
+- 修改文件范围：Transaction Controller/Service/DTO/model/repository、DeleteMutationRequest、CanonicalTransactionState、TransactionApiTest、ownership 测试适配和本追加式进度记录
+- 执行测试及结果：Transaction 5、ownership 4、GlobalException 4、Category 3，共 16 tests、0 failures、0 errors、0 skipped；定向测试前后 users、用户分类、bills、budgets、sessions 聚合计数增量均为 0
+- 未执行测试及原因：完整后端双轮测试按 Task 07 后统一门禁执行；未运行 Android、Task 06 或 Task 07 测试
+- 偏离设计之处：无；首次创建 201、同内容重放 200、不同内容 `IDEMPOTENCY_CONFLICT`，相同 mutation 先比较内容，版本冲突稳定，DELETE 成功 204 且二次请求仍为 404
+- 新发现风险：测试数据库包含早期遗留 Bill，不能用全表 count 证明单请求幂等；测试已改为按当前 userId/bookKey/clientTransactionId 精确计数，不删除或掩盖未知历史数据
+- 当前阻断：无
+- 下一任务：Task 06 Budget V5 契约
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
 ## 2026-07-24 — Task 04 当前用户 Category 查询契约
 
 - 日期：2026-07-24

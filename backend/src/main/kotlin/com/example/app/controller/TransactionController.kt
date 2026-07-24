@@ -1,6 +1,7 @@
 package com.example.app.controller
 
 import com.example.app.dto.CreateTransactionRequest
+import com.example.app.dto.DeleteMutationRequest
 import com.example.app.dto.UpdateTransactionRequest
 import com.example.app.model.Transaction
 import com.example.app.service.TransactionService
@@ -21,9 +22,11 @@ class TransactionController(
     fun detail(@PathVariable id: Long): Transaction = service.findById(id)
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    fun create(@Valid @RequestBody req: CreateTransactionRequest): Transaction =
-        service.create(req)
+    fun create(@Valid @RequestBody req: CreateTransactionRequest): ResponseEntity<Transaction> {
+        val result = service.create(req)
+        return ResponseEntity.status(if (result.created) HttpStatus.CREATED else HttpStatus.OK)
+            .body(result.transaction)
+    }
 
     @PutMapping("/{id}")
     fun update(
@@ -36,7 +39,12 @@ class TransactionController(
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@PathVariable id: Long) {
-        service.delete(id)
+    fun delete(
+        @PathVariable id: Long,
+        @RequestParam(required = false) bookKey: String?,
+        @RequestParam(required = false) mutationId: java.util.UUID?,
+        @RequestParam(required = false) expectedVersion: Long?,
+    ) {
+        service.delete(id, DeleteMutationRequest(bookKey, mutationId, expectedVersion))
     }
 }

@@ -66,7 +66,6 @@ class BillEntity(
             bookKey = bookKey,
             clientTransactionId = clientTransactionId,
             amount = amount,
-            categoryId = category.id!!,
             categoryCode = category.code,
             categoryName = category.name,
             type = category.type,
