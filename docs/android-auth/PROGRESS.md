@@ -75,3 +75,21 @@
 - 是否 push/merge：不 push、不 merge
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；状态不变
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
+## 2026-07-24 — Task 01 双端实施基线
+
+- 日期：2026-07-24
+- 分支：`feature/android-auth`
+- BASE_SHA：`8d21a92a8d7bfaeb1d2e0588e70bd955b350972d`
+- FINAL_HEAD：本记录所在 Task 01 提交；执行 `git log -1 --format=%H -- docs/android-auth/evidence/implementation-baseline.md` 取得
+- 完成工作流和任务：WS-01 / Task 01；冻结 Git、V1～V4、受保护文档、Android 原型、工具链、Android unit/build 与后端完整测试基线；未开始 Task 02
+- 修改文件范围：仅 `docs/android-auth/evidence/implementation-baseline.md` 和本文件
+- 执行测试及结果：Android `testDebugUnitTest --rerun-tasks` 为 1 tests、0 failures、0 errors、0 skipped；`assembleDebug` 成功并生成 debug APK；后端 `test --rerun-tasks` 为 137 tests、0 failures、0 errors、0 skipped；`postgres-test` 最终 healthy，残留临时 schema 为 0
+- 未执行测试及原因：未运行 `connectedDebugAndroidTest`；当前无已连接 emulator/device，已记录 `Pixel_9_Pro_XL` AVD，按计划留给 Task 08/24
+- 偏离设计之处：无；只记录已运行和已观察事实，没有修改代码、测试、Gradle、migration、配置、正式设计、决策、不变量、测试矩阵或实施计划
+- 新发现风险：Android 编译有两个 deprecated API 警告；后端报告 Gradle 9.0 不兼容的 deprecated feature 警告；cmdline-tools 未配置。三者不阻断当前 Gradle 8.13 / Task 01 基线
+- 当前阻断：无；`postgres-dev` 在检查时已预先运行，但本 Task 未启动、连接或读取它
+- 下一任务：Task 02 尚未开始；必须由后续独立任务按实施计划重新执行开始门禁
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 只记录旧 `account_book_db` 源码事实，未打开、读取、上传或删除旧库
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
