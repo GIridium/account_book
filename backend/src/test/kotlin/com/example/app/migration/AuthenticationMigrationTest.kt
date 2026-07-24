@@ -25,7 +25,7 @@ class AuthenticationMigrationTest {
 
     @Test
     fun `empty schema migrates through V4`() = withSchema { context ->
-        context.flyway().migrate()
+        context.flyway("4").migrate()
 
         assertEquals("4", context.flyway().info().current().version.toString())
     }

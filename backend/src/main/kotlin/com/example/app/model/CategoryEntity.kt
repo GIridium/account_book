@@ -1,6 +1,7 @@
 package com.example.app.model
 
 import jakarta.persistence.*
+import java.util.UUID
 
 @Entity
 @Table(name = "categories")
@@ -11,6 +12,9 @@ class CategoryEntity(
 
     @Column(length = 50, nullable = false)
     val name: String,
+
+    @Column(length = 64, nullable = false, unique = true, updatable = false)
+    val code: String = "user.${UUID.randomUUID()}",
 
     @Column(length = 20, nullable = false)
     val type: String = "EXPENSE",

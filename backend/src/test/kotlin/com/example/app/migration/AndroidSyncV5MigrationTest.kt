@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.env.Environment
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.SQLException
@@ -33,6 +32,15 @@ class AndroidSyncV5MigrationTest {
 
         assertEquals("5", context.flyway().info().current().version.toString())
         context.withConnection { connection ->
+            assertEquals(5, count(connection, "flyway_schema_history", "success"))
+            assertEquals(
+                5,
+                count(
+                    connection,
+                    "flyway_schema_history",
+                    "success AND version IN ('1', '2', '3', '4', '5')",
+                ),
+            )
             assertEquals(16, count(connection, "categories", "code IS NOT NULL"))
             assertEquals(16, count(connection, "categories", "code LIKE 'expense.%' OR code LIKE 'income.%'"))
             assertColumn(connection, "categories", "code", nullable = false, type = "character varying")
@@ -41,11 +49,20 @@ class AndroidSyncV5MigrationTest {
             assertColumn(connection, "bills", "version", nullable = false, type = "bigint")
             assertColumn(connection, "bills", "last_mutation_id", nullable = false, type = "uuid")
             assertColumn(connection, "budgets", "book_key", nullable = false, type = "character varying")
+            assertColumn(connection, "budgets", "client_transaction_id", nullable = false, type = "uuid")
             assertColumn(connection, "budgets", "category_code", nullable = false, type = "character varying")
             assertColumn(connection, "budgets", "version", nullable = false, type = "bigint")
             assertColumn(connection, "budgets", "last_mutation_id", nullable = false, type = "uuid")
             assertTrue(hasUniqueConstraint(connection, context.schema, "bills", listOf("user_id", "client_transaction_id")))
             assertTrue(hasUniqueConstraint(connection, context.schema, "budgets", listOf("user_id", "category_code")))
+            assertTrue(
+                hasUniqueConstraint(
+                    connection,
+                    context.schema,
+                    "budgets",
+                    listOf("user_id", "client_transaction_id"),
+                )
+            )
             assertTrue(hasCheckConstraint(connection, context.schema, "bills", "version > 0"))
             assertTrue(hasCheckConstraint(connection, context.schema, "budgets", "version > 0"))
         }
@@ -96,24 +113,65 @@ class AndroidSyncV5MigrationTest {
                 }
                 assertEquals(2, billRows.map { it.clientTransactionId }.toSet().size)
                 assertEquals(2, billRows.map { it.lastMutationId }.toSet().size)
+                assertEquals(
+                    4,
+                    (billRows.map { it.clientTransactionId } + billRows.map { it.lastMutationId })
+                        .toSet()
+                        .size,
+                )
+                assertTrue(
+                    billRows.flatMap { listOf(it.clientTransactionId, it.lastMutationId) }
+                        .all { it.version() == SYNTHETIC_UUID_VERSION }
+                )
 
-                connection.prepareStatement(
+                val budgetRows = connection.prepareStatement(
                     """
-                    SELECT category_code, last_mutation_id, book_key, version
+                    SELECT id, client_transaction_id, category_code, last_mutation_id, book_key, version
                     FROM budgets
                     WHERE user_id = ?
+                    ORDER BY id
                     """.trimIndent()
                 ).use { statement ->
                     statement.setLong(1, fixture.userId)
                     statement.executeQuery().use { result ->
-                        assertTrue(result.next())
-                        assertEquals("expense.food", result.getString("category_code"))
-                        assertNotNull(result.getObject("last_mutation_id", UUID::class.java))
-                        assertEquals("personal", result.getString("book_key"))
-                        assertEquals(1L, result.getLong("version"))
-                        assertFalse(result.next())
+                        buildList {
+                            while (result.next()) {
+                                add(
+                                    BudgetSyncRow(
+                                        id = result.getLong("id"),
+                                        clientTransactionId = result.getObject(
+                                            "client_transaction_id",
+                                            UUID::class.java,
+                                        ),
+                                        categoryCode = result.getString("category_code"),
+                                        lastMutationId = result.getObject(
+                                            "last_mutation_id",
+                                            UUID::class.java,
+                                        ),
+                                        bookKey = result.getString("book_key"),
+                                        version = result.getLong("version"),
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
+                assertEquals(2, budgetRows.size)
+                assertEquals(setOf("expense.food", "expense.transport"), budgetRows.map { it.categoryCode }.toSet())
+                budgetRows.forEach { row ->
+                    assertNotNull(row.clientTransactionId)
+                    assertNotNull(row.lastMutationId)
+                    assertNotEquals(row.clientTransactionId, row.lastMutationId)
+                    assertEquals("personal", row.bookKey)
+                    assertEquals(1L, row.version)
+                }
+                assertEquals(2, budgetRows.map { it.clientTransactionId }.toSet().size)
+                assertEquals(2, budgetRows.map { it.lastMutationId }.toSet().size)
+                val allSyntheticIds =
+                    billRows.flatMap { listOf(it.clientTransactionId, it.lastMutationId) } +
+                        budgetRows.flatMap { listOf(it.clientTransactionId, it.lastMutationId) }
+                assertEquals(8, allSyntheticIds.toSet().size)
+                assertTrue(allSyntheticIds.all { it.version() == SYNTHETIC_UUID_VERSION })
                 assertEquals(
                     "expense.food",
                     singleString(connection, "SELECT code FROM categories WHERE id = ${fixture.systemCategoryId}")
@@ -210,10 +268,12 @@ class AndroidSyncV5MigrationTest {
                     billMutationIds = fixture.billIds.map { id ->
                         singleUuid(connection, "SELECT last_mutation_id FROM bills WHERE id = $id")
                     },
-                    budgetMutationId = singleUuid(
-                        connection,
-                        "SELECT last_mutation_id FROM budgets WHERE user_id = ${fixture.userId}"
-                    ),
+                    budgetMutationIds = fixture.budgetIds.map { id ->
+                        singleUuid(connection, "SELECT last_mutation_id FROM budgets WHERE id = $id")
+                    },
+                    budgetClientIds = fixture.budgetIds.map { id ->
+                        singleUuid(connection, "SELECT client_transaction_id FROM budgets WHERE id = $id")
+                    },
                     userCategoryCode = singleString(
                         connection,
                         "SELECT code FROM categories WHERE id = ${fixture.userCategoryId}"
@@ -276,17 +336,23 @@ class AndroidSyncV5MigrationTest {
                     }
                 }
             }
-            connection.prepareStatement(
-                """
-                INSERT INTO budgets (category_name, limit_amount, user_id)
-                VALUES (?, 100.00, ?)
-                """.trimIndent()
-            ).use { statement ->
-                statement.setString(1, budgetCategoryName)
-                statement.setLong(2, userId)
-                statement.executeUpdate()
+            val budgetIds = listOf(budgetCategoryName, "交通").map { categoryName ->
+                connection.prepareStatement(
+                    """
+                    INSERT INTO budgets (category_name, limit_amount, user_id)
+                    VALUES (?, 100.00, ?)
+                    RETURNING id
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setString(1, categoryName)
+                    statement.setLong(2, userId)
+                    statement.executeQuery().use { result ->
+                        result.next()
+                        result.getLong(1)
+                    }
+                }
             }
-            V4Fixture(userId, systemCategoryId, userCategoryId, billIds)
+            V4Fixture(userId, systemCategoryId, userCategoryId, billIds, budgetIds)
         }
         flyway("4").migrate()
         return fixture
@@ -455,6 +521,7 @@ class AndroidSyncV5MigrationTest {
         val systemCategoryId: Long,
         val userCategoryId: Long,
         val billIds: List<Long>,
+        val budgetIds: List<Long>,
     )
 
     private data class BillSyncRow(
@@ -465,10 +532,24 @@ class AndroidSyncV5MigrationTest {
         val version: Long,
     )
 
+    private data class BudgetSyncRow(
+        val id: Long,
+        val clientTransactionId: UUID,
+        val categoryCode: String,
+        val lastMutationId: UUID,
+        val bookKey: String,
+        val version: Long,
+    )
+
     private data class SyntheticIds(
         val billClientIds: List<UUID>,
         val billMutationIds: List<UUID>,
-        val budgetMutationId: UUID,
+        val budgetMutationIds: List<UUID>,
+        val budgetClientIds: List<UUID>,
         val userCategoryCode: String,
     )
+
+    private companion object {
+        const val SYNTHETIC_UUID_VERSION = 15
+    }
 }

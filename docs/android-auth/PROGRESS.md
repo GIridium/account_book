@@ -111,3 +111,21 @@
 - 是否 push/merge：不 push、不 merge
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
+## 2026-07-24 — Task 03 V5 Schema、历史回填与持久化模型
+
+- 日期：2026-07-24
+- 分支：`feature/android-auth`
+- BASE_SHA：Task 03 原始工作从 `f93672415d2d035ece5de416f57d544208a064a2` 开始；独立测试隔离修复后提交基线为 `d5302dd06b594254a4f7703124b7ceb47a66c349`
+- FINAL_HEAD：本记录所在 Task 03 提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：WS-02 / Task 03；新增 V5 Android 同步持久化契约、固定系统 category code、personal bookKey、历史 Bill/Budget 确定性合成 UUID、version/last mutation、唯一与正版本约束，并同步 JPA 模型和仓库；未开始 Task 04
+- 修改文件范围：Task 03 计划内 V5 migration、五个 model、三个 repository、`AndroidSyncV5MigrationTest`，用户授权的一行 `AuthenticationMigrationTest` V4 target 修复，以及本追加式进度记录
+- 执行测试及结果：`AuthenticationMigrationTest` 11/11、`AndroidSyncV5MigrationTest` 5/5、JPA schema validation 1/1、Transaction/Budget/ownership 受影响回归 7/7；后端完整 `test --rerun-tasks` 为 142 tests、0 failures、0 errors、0 skipped
+- 未执行测试及原因：未运行 Android、Docker 以外服务、真实 SMTP 或 Task 04～07 测试；均不属于 Task 03
+- 偏离设计之处：无；历史 UUID 只由固定表类型命名域和历史主键派生，不使用敏感字段或新增 PostgreSQL extension；不可映射历史 Budget 继续使 V5 原子失败
+- 新发现风险：`BusinessOwnershipIsolationTest` 曾遗留 15 条随机 Budget fixture；已由独立提交增加事务回滚，并在严格 10 条 `isolated-%`、5 条 `delete-%`、其他 0 的只读归因后用单事务精确删除
+- 当前阻断：无；V1～V5 各一条成功记录、失败记录 0、随机 migration schema 残留 0，`postgres-test` 最终 healthy
+- 下一任务：按本轮边界停止；Task 04 尚未开始
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变

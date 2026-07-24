@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository
 @Repository
 interface CategoryRepository : JpaRepository<CategoryEntity, Long> {
     fun findByName(name: String): CategoryEntity?
+    fun findByCode(code: String): CategoryEntity?
 
     @Query(
         """
@@ -19,6 +20,18 @@ interface CategoryRepository : JpaRepository<CategoryEntity, Long> {
     )
     fun findAccessibleById(
         @Param("id") id: Long,
+        @Param("userId") userId: Long,
+    ): CategoryEntity?
+
+    @Query(
+        """
+        SELECT category FROM CategoryEntity category
+        WHERE category.code = :code
+          AND (category.user IS NULL OR category.user.id = :userId)
+        """
+    )
+    fun findAccessibleByCode(
+        @Param("code") code: String,
         @Param("userId") userId: Long,
     ): CategoryEntity?
 
