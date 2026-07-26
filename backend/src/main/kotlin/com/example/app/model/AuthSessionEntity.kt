@@ -11,6 +11,7 @@ import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
+import java.security.MessageDigest
 
 @Entity
 @Table(name = "auth_sessions")
@@ -43,4 +44,7 @@ class AuthSessionEntity(
     @Enumerated(EnumType.STRING)
     @Column(name = "revoke_reason", length = 32)
     var revokeReason: SessionRevokeReason? = null,
-)
+) {
+    fun belongsToDevice(candidateHash: ByteArray): Boolean =
+        MessageDigest.isEqual(deviceIdHash, candidateHash)
+}

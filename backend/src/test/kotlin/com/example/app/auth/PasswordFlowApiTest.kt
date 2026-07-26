@@ -12,14 +12,17 @@ import com.example.app.support.TestAuthRateLimiter
 import com.example.app.support.TestAuthMailTaskDispatcher
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
 @PostgresIntegrationTest
@@ -31,13 +34,39 @@ class PasswordFlowApiTest {
     @Autowired lateinit var sessions: AuthSessionRepository
     @Autowired lateinit var challenges: AuthChallengeRepository
     @Autowired lateinit var mailTaskDispatcher: TestAuthMailTaskDispatcher
+    @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var transactionTemplate: TransactionTemplate
     private val mapper = jacksonObjectMapper()
+    private val usersToDelete = mutableSetOf<Long>()
 
     @BeforeEach
     fun reset() {
         fakeEmailSender.reset()
         rateLimiter.reset()
         mailTaskDispatcher.reset()
+    }
+
+    @AfterEach
+    fun cleanup() {
+        mailTaskDispatcher.reset()
+        try {
+            transactionTemplate.executeWithoutResult {
+                usersToDelete.forEach { userId ->
+                    jdbc.update(
+                        "DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM auth_sessions WHERE user_id = ?)",
+                        userId,
+                    )
+                    jdbc.update("DELETE FROM auth_sessions WHERE user_id = ?", userId)
+                    jdbc.update("DELETE FROM auth_challenges WHERE user_id = ?", userId)
+                    jdbc.update("DELETE FROM users WHERE id = ?", userId)
+                }
+            }
+        } finally {
+            usersToDelete.clear()
+            fakeEmailSender.reset()
+            rateLimiter.reset()
+            mailTaskDispatcher.reset()
+        }
     }
 
     @Test
@@ -167,6 +196,8 @@ class PasswordFlowApiTest {
 
     private fun activeSession(): Active {
         val registered = AuthTestData(mockMvc, fakeEmailSender).register()
+        val userId = requireNotNull(users.findByEmailNormalized(registered.email)?.id)
+        usersToDelete += userId
         val response = mockMvc.post("/api/auth/verify-email") {
             contentType = MediaType.APPLICATION_JSON
             content = """
@@ -176,7 +207,7 @@ class PasswordFlowApiTest {
         }.andReturn().response
         require(response.status == 200)
         val json = mapper.readTree(response.contentAsString)
-        return Active(json["user"]["id"].asLong(), registered.email, json)
+        return Active(userId, registered.email, json)
     }
 
     private fun forgot(email: String) =

@@ -15,6 +15,27 @@ interface AuthSessionRepository : JpaRepository<AuthSessionEntity, UUID> {
     fun findByIdAndUser_Id(id: UUID, userId: Long): AuthSessionEntity?
     fun findAllByUser_Id(userId: Long): List<AuthSessionEntity>
 
+    @Query(
+        value = "SELECT pg_advisory_xact_lock(CAST(:userId AS bigint))",
+        nativeQuery = true,
+    )
+    fun acquireUserSessionLock(@Param("userId") userId: Long)
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+        """
+        SELECT session FROM AuthSessionEntity session
+        WHERE session.user.id = :userId
+          AND session.revokedAt IS NULL
+          AND session.expiresAt > :now
+        ORDER BY session.lastUsedAt, session.createdAt, session.id
+        """
+    )
+    fun findActiveByUserIdForUpdate(
+        @Param("userId") userId: Long,
+        @Param("now") now: Instant,
+    ): List<AuthSessionEntity>
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT session FROM AuthSessionEntity session WHERE session.user.id = :userId ORDER BY session.createdAt")
     fun findAllByUserIdForUpdate(@Param("userId") userId: Long): List<AuthSessionEntity>

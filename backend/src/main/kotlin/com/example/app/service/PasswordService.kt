@@ -57,6 +57,7 @@ class PasswordService(
         }
         val newHash = passwordHasher.hash(request.newPassword)
         val changed = requireNotNull(transactionTemplate.execute {
+            sessionTokenService.lockSessionCreation(userId)
             val device = sessionTokenService.currentDeviceForUpdate(userId, sessionId)
             val managedUser = users.findById(userId).orElseThrow { currentPasswordInvalid() }
             val now = clock.instant()

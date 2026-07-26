@@ -50,23 +50,39 @@ class SessionTokenService(
     ): SessionCredentials {
         require(deviceIdHash.size == 32) { "device hash is invalid" }
         val safeDeviceName = sanitizeDeviceName(deviceName)
-        val now = clock.instant()
-        val expiry = now.plus(SESSION_TTL)
-        val session = sessions.save(
-            AuthSessionEntity(
-                user = user,
-                deviceIdHash = deviceIdHash.copyOf(),
-                deviceName = safeDeviceName,
-                createdAt = now,
-                lastUsedAt = now,
-                expiresAt = expiry,
+        return requireNotNull(transactionTemplate.execute {
+            val userId = requireNotNull(user.id)
+            lockSessionCreation(userId)
+            val now = clock.instant()
+            val active = sessions.findActiveByUserIdForUpdate(userId, now).toMutableList()
+            active.filter { it.belongsToDevice(deviceIdHash) }.forEach { sameDevice ->
+                revokeSession(sameDevice, SessionRevokeReason.LOGOUT, now)
+                active.remove(sameDevice)
+            }
+            while (active.size >= MAX_ACTIVE_SESSIONS) {
+                revokeSession(active.removeAt(0), SessionRevokeReason.LOGOUT, now)
+            }
+            val expiry = now.plus(SESSION_TTL)
+            val session = sessions.save(
+                AuthSessionEntity(
+                    user = user,
+                    deviceIdHash = deviceIdHash.copyOf(),
+                    deviceName = safeDeviceName,
+                    createdAt = now,
+                    lastUsedAt = now,
+                    expiresAt = expiry,
+                )
             )
-        )
-        val refresh = createRefreshToken(session, now, expiry)
-        return SessionCredentials(
-            session = session,
-            refreshToken = refresh.raw,
-        )
+            val refresh = createRefreshToken(session, now, expiry)
+            SessionCredentials(
+                session = session,
+                refreshToken = refresh.raw,
+            )
+        })
+    }
+
+    fun lockSessionCreation(userId: Long) {
+        sessions.acquireUserSessionLock(userId)
     }
 
     fun revokeCurrentSession(userId: Long, sessionId: UUID, reason: SessionRevokeReason) {
@@ -261,5 +277,6 @@ class SessionTokenService(
 
     companion object {
         val SESSION_TTL: Duration = Duration.ofDays(30)
+        const val MAX_ACTIVE_SESSIONS = 5
     }
 }

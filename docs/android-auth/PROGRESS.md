@@ -112,6 +112,25 @@
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
 
+## 2026-07-26 — Task 07 每用户最多五个有效设备 Session
+
+- 日期：2026-07-26
+- 分支：`feature/android-auth`
+- BASE_SHA：`11e9bf16e1aa29d7c3d6d15e8dc1318ecd7d8372`
+- FINAL_HEAD：本记录所在 Task 07 提交；完整 SHA 以 Git 历史为准
+- 完成工作流和任务：WS-03 / Task 07；Session 创建统一进入同一事务，在 PostgreSQL 用户级 advisory lock 与有效 Session 行锁下执行同 device 替换和超过五台设备时的稳定淘汰；排序固定为 lastUsedAt、createdAt、id
+- 修改文件范围：Session model/repository/service、改密重建锁序、计划指定的登录/撤销/Refresh 并发测试、新增 `AuthSessionLimitIntegrationTest`、授权扩展的 `PasswordFlowApiTest` 测试清理和本追加式进度记录
+- 撤销语义：同 device 替换和上限淘汰均写入非空 `SessionRevokeReason.LOGOUT`；旧 ACTIVE Refresh Token 立即转为 REVOKED 并返回 401，新 Session 可正常刷新；旧 Access Token 仍按原有 15 分钟无状态语义工作
+- 测试隔离处置：只读归因 `2026-07-24 19:42:00～19:43:00 +08:00` 窗口内恰好 5 个 AuthTestData 随机用户、8 个 Session（Password 6、Login 2）、8 个 Refresh Token、8 个 Challenge，且无业务依赖；单事务精确删除 8/8/8/5 条对应记录
+- 执行测试及结果：PasswordFlow 连续两轮均 5/5 且十项聚合零增量；Session 上限连续 20 轮共 60/60，每轮有效 Session 恰好 5、无超时/死锁且聚合零增量；Task 07 定向回归 21/21；完整 auth suite 62/62；最终连续两轮完整后端测试均为 155 tests、0 failures、0 errors、0 skipped
+- 测试过程说明：最终双轮验收前，一次完整测试的既有 `AuthRateLimitCleanupIntegrationTest` 并发计数出现 250/262 瞬时失败；该范围外测试独立重跑通过，随后从头连续执行的两轮完整测试均通过，未修改该测试或 rate-limit 实现
+- 迁移与静态门禁：V1～V5 文件相对 Task 03 HEAD 零变化，V1～V5 各一条成功记录、失败记录 0、临时 migration schema 0；普通业务和 JWT/security 路径未出现 Session、Refresh、userStatus 或 tokenVersion 数据库查询
+- 当前阻断：无；`postgres-test` 最终 healthy，`git diff --check` 通过
+- 下一任务：按本轮边界停止；Task 08 未开始
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
 ## 2026-07-24 — Task 06 Budget V5 幂等、版本与删除契约
 
 - 日期：2026-07-24

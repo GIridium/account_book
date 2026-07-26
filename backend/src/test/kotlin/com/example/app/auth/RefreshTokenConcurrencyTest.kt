@@ -6,12 +6,15 @@ import com.example.app.support.PostgresIntegrationTest
 import com.example.app.support.TestAuthRateLimiter
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -21,10 +24,31 @@ class RefreshTokenConcurrencyTest {
     @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var fakeEmailSender: FakeEmailSender
     @Autowired lateinit var rateLimiter: TestAuthRateLimiter
+    @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var transactionTemplate: TransactionTemplate
     private val mapper = jacksonObjectMapper()
+    private val usersToDelete = mutableSetOf<Long>()
 
     @BeforeEach
     fun reset() {
+        fakeEmailSender.reset()
+        rateLimiter.reset()
+    }
+
+    @AfterEach
+    fun cleanup() {
+        transactionTemplate.executeWithoutResult {
+            usersToDelete.forEach { userId ->
+                jdbc.update(
+                    "DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM auth_sessions WHERE user_id = ?)",
+                    userId,
+                )
+                jdbc.update("DELETE FROM auth_sessions WHERE user_id = ?", userId)
+                jdbc.update("DELETE FROM auth_challenges WHERE user_id = ?", userId)
+                jdbc.update("DELETE FROM users WHERE id = ?", userId)
+            }
+        }
+        usersToDelete.clear()
         fakeEmailSender.reset()
         rateLimiter.reset()
     }
@@ -68,7 +92,9 @@ class RefreshTokenConcurrencyTest {
             """.trimIndent()
         }.andReturn().response
         require(response.status == 200)
-        return mapper.readTree(response.contentAsString)["refreshToken"].asText()
+        val json = mapper.readTree(response.contentAsString)
+        usersToDelete += json["user"]["id"].asLong()
+        return json["refreshToken"].asText()
     }
 
     private fun refreshStatus(token: String): Int =
