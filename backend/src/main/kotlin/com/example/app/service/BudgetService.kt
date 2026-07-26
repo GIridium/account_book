@@ -7,6 +7,7 @@ import com.example.app.model.Budget
 import com.example.app.model.BudgetEntity
 import com.example.app.model.UserEntity
 import com.example.app.repository.BudgetRepository
+import com.example.app.repository.BusinessMutationLockRepository
 import com.example.app.repository.CategoryRepository
 import com.example.app.security.CurrentUserProvider
 import jakarta.persistence.EntityManager
@@ -19,6 +20,7 @@ import java.time.Instant
 @Service
 class BudgetService(
     private val budgetRepository: BudgetRepository,
+    private val businessMutationLocks: BusinessMutationLockRepository,
     private val categoryRepository: CategoryRepository,
     private val currentUserProvider: CurrentUserProvider,
     private val entityManager: EntityManager,
@@ -34,6 +36,11 @@ class BudgetService(
     fun setBudget(req: SetBudgetRequest): Budget {
         requirePersonalBook(req.bookKey)
         val userId = currentUserProvider.currentUserId()
+        businessMutationLocks.lockBudgetCreate(
+            userId,
+            PERSONAL_BOOK,
+            req.categoryCode!!,
+        )
         val category = categoryRepository.findAccessibleByCode(req.categoryCode!!, userId)
             ?: throw resourceNotFound()
         val expectedVersion = req.expectedVersion ?: throw expectedVersionRequired()

@@ -112,6 +112,26 @@
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
 
+## 2026-07-27 — Task 05/06 并发幂等创建补强
+
+- 日期：2026-07-27
+- 分支：`feature/android-auth`
+- BASE_SHA：`97948d94676b4a0273ab13f56d480b04e6811470`
+- FINAL_HEAD：本记录所在独立修复提交；完整 SHA 以 Git 历史为准
+- 完成范围：只补强 Transaction 与 Budget 首次创建的数据库串行化，不修改顺序请求契约、migration、正式设计或实施计划，也未开始 Task 08
+- 红灯证据：双闩锁同时放行时，Transaction 同内容实际为 `[201,500]`、不同内容为 `[201,500]`；Budget 同内容为 `[200,500]`、不同内容为 `[200,500]`，四项均稳定暴露不存在目标行时唯一约束竞态
+- 锁策略：新增单一职责 `BusinessMutationLockRepository`，使用 PostgreSQL 两整数 transaction advisory lock；第一整数为固定独立命名空间 `TXNC=1415073347` 或 `BUDG=1112884295`，第二整数分别为 `userId + bookKey + clientTransactionId` 或 `userId + bookKey + categoryCode` 的分隔 `hashtext`；两整数锁域与 Session 的单 bigint 用户锁域不重叠，锁在首次存在性查询前取得并随事务释放
+- 业务并发验证：`BusinessMutationConcurrencyIntegrationTest` 连续 20 轮、每轮 4 tests，共 80/80，0 failures/errors/skipped；每轮使用独立随机 schema，测试内用户及关联认证/业务聚合归零，schema 在 finally 删除，public 聚合零增长
+- 限流复核：`PostgresAuthRateLimiterTest.concurrent bucket increments cannot exceed threshold` 与 `AuthRateLimitCleanupIntegrationTest.concurrent cleanup transactions skip locked rows without duplicate counts or deadlock` 分别连续 20/20 通过；每轮有 120 秒进程硬超时、独立随机 schema 删除和 public rate-limit 聚合零增长
+- 原瞬时失败信息：Task 07 验收时精确失败为 `AuthRateLimitCleanupIntegrationTest.concurrent cleanup transactions skip locked rows without duplicate counts or deadlock`，断言 expected 250、actual 262；原始 XML/report 已被后续 Gradle 运行覆盖，无法恢复原文件，只能依据当时命令输出及已提交 PROGRESS 记录报告；本轮未复现，也未修改限流实现
+- 回归与完整验收：Task 04～07 定向回归 42/42，隔离 schema 内十项聚合归零；完整后端测试在两个独立随机 schema 中连续两轮均为 159 tests、0 failures、0 errors、0 skipped，两个 schema 均删除且 public 十一项聚合不变
+- 迁移与数据库门禁：V1～V5 文件与 SHA-256 零变化；V1～V5 各一条成功记录、失败记录 0；临时 schema 残留 0；`postgres-test` 最终 healthy
+- 当前阻断：无；`git diff --check` 通过
+- 下一任务：按本轮边界停止；Task 08 未开始
+- 是否 push/merge：不 push、不 merge
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本修复未修改 Android
+- `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+
 ## 2026-07-26 — Task 07 每用户最多五个有效设备 Session
 
 - 日期：2026-07-26

@@ -8,6 +8,7 @@ import com.example.app.model.BillEntity
 import com.example.app.model.Transaction
 import com.example.app.model.UserEntity
 import com.example.app.repository.BillRepository
+import com.example.app.repository.BusinessMutationLockRepository
 import com.example.app.repository.CategoryRepository
 import com.example.app.security.CurrentUserProvider
 import jakarta.persistence.EntityManager
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class TransactionService(
     private val billRepository: BillRepository,
+    private val businessMutationLocks: BusinessMutationLockRepository,
     private val categoryRepository: CategoryRepository,
     private val currentUserProvider: CurrentUserProvider,
     private val entityManager: EntityManager,
@@ -41,6 +43,11 @@ class TransactionService(
     fun create(request: CreateTransactionRequest): TransactionCreateResult {
         requirePersonalBook(request.bookKey!!)
         val userId = currentUserProvider.currentUserId()
+        businessMutationLocks.lockTransactionCreate(
+            userId,
+            PERSONAL_BOOK,
+            request.clientTransactionId!!,
+        )
         val target = CanonicalTransactionState.from(request)
         val existing = billRepository.findByUser_IdAndBookKeyAndClientTransactionId(
             userId,
