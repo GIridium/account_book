@@ -12,6 +12,10 @@ spring:
     port: 2525
 
 auth:
+  cleanup:
+    cron: "-"
+  rate-limit-cleanup:
+    cron: "-"
   jwt-issuer: https://issuer.test
   jwt-audience: account-book-api
   jwt-active-kid: test-key
