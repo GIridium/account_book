@@ -222,3 +222,15 @@
 - 是否 push/merge：不 push、不 merge
 - `LEGACY_ANDROID_DATABASE_DISPOSITION`：发布前未完成；本 Task 未修改 Android
 - `LEGACY_DEFAULT_USER_REMOVAL`：发布前未完成；状态不变
+## 2026-07-31 — Task 08 Android 依赖、测试与设备基线
+
+- 开始 HEAD：`d43831d48c351cfe16fb070a555c579ad916e4eb`；分支 `feature/android-auth`；开始时工作区干净。
+- 固定依赖：SQLCipher Android 4.17.0 AAR、AndroidX SQLite 2.6.2；Room 保持 2.6.1。未升级 Kotlin、AGP、Gradle、Retrofit、OkHttp 或其他核心版本，未加入旧 `android-database-sqlcipher`。
+- 官方证据：v4.17.0 Release/Tag 对应 `ae57a61`，GitHub 显示 GPG key `2F87304808D40CEC` 的 verified signature；Maven Central AAR SHA-256 与本地解析文件一致。
+- factory 语义：4.17.0 `SupportOpenHelperFactory`/`SupportHelper`/`SQLiteOpenHelper` 持有同一传入 `byte[]` 引用且延迟开库；关闭重开仍需该数组。Task 11 必须使用专用副本，并只在最终关闭且不再重开后清零 factory 持有数组。
+- 依赖红灯：加入依赖前 JVM 测试缺 coroutines-test/MockWebServer，instrumentation 编译缺 SQLCipher/Room testing/navigation testing；加入批准依赖后转绿。
+- 解析结果：SQLCipher 唯一为 4.17.0 AAR；SQLite、sqlite-android、sqlite-framework 最终均为 2.6.2；Room 2.6.1 请求的 SQLite 2.4.0 被固定的 2.6.2 统一解析。
+- 设备：`emulator-5554` 为 `device`；`Pixel_9_Pro_XL(AVD)` / `sdk_gphone64_x86_64`，API 35，ABI x86_64。
+- 验收：JVM 1/1；`assembleDebug` 成功并生成 18,524,425 字节 APK；真实 instrumentation 2/2。SQLCipher native 加载、加密头、DAO、关闭重开、错误密钥、截断密文保留、Logcat marker 扫描和测试资源清理均通过。
+- 完整证据：`docs/android-auth/evidence/task-08-android-dependency-and-sqlcipher-baseline.md`。
+- 范围：未修改业务 UI、认证状态机、Repository、backend、migration、Docker、数据库或后端文档；Task 09 未开始；不 push、不 merge。
