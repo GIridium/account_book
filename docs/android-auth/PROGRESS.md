@@ -234,3 +234,17 @@
 - 验收：JVM 1/1；`assembleDebug` 成功并生成 18,524,425 字节 APK；真实 instrumentation 2/2。SQLCipher native 加载、加密头、DAO、关闭重开、错误密钥、截断密文保留、Logcat marker 扫描和测试资源清理均通过。
 - 完整证据：`docs/android-auth/evidence/task-08-android-dependency-and-sqlcipher-baseline.md`。
 - 范围：未修改业务 UI、认证状态机、Repository、backend、migration、Docker、数据库或后端文档；Task 09 未开始；不 push、不 merge。
+
+## 2026-07-31 — Task 09 用途隔离 Keystore、原子凭据与 deviceId
+
+- 开始 HEAD：`1147fbf1a01625d25be25148601899d1c4c2861a`；分支 `feature/android-auth`；开始时工作区干净，`emulator-5554` 为 `device`（API 35、x86_64）。
+- 用途隔离：Refresh、数据库密钥、install/device identity 和待验证邮箱预留分别使用独立 alias、固定 AAD、purpose 与 cipher type；测试 alias 统一为 `account_book_test_` 前缀。生产 Keystore 为不可导出 AES-256-GCM、随机化加密，每次 IV 由 Android Keystore/Cipher 生成。
+- 密文与错误：新增严格版本化 `ABES` 二进制封装；拒绝错误用途/type、未知版本、超长、截断、尾随垃圾和篡改。异常只暴露固定分类，不包含 Token、密钥、明文、alias 或完整路径。
+- 原子存储：no-backup 同文件系统唯一临时文件、完整写入、flush、文件 fsync、`Os.rename` 原子替换、父目录 fsync、finally 清理；发布前失败保留旧密文，替换后结果不确定返回 `PUBLISH_UNCERTAIN`。
+- 凭据语义：Refresh Token 与 userId 归属原子保存/轮换/精确清除，返回 defensive copy；Access Token 没有持久化入口。后续 Task 14 只能在保存成功后发布 Access，保存失败或状态不确定必须重新登录，不回退旧 Token。
+- deviceId：`SecureRandom` 生成安装级 UUID v4，组件重建后稳定，精确删除测试存储后重新生成；不使用 Android ID、硬件 ID、广告 ID 或可迁移标识。
+- 红灯：生产实现缺失时 security JVM tests 在 `compileDebugUnitTestKotlin` 因五个计划组件缺少符号而失败；实现后完整 JVM 15/15。
+- 验收：`assembleDebug` 成功；Task 08 SQLCipher 4.17.0、SQLite 2.6.2、Room 2.6.1 不变。真实 Task 09 instrumentation 定向 1/1；完整 instrumentation 连续两轮均 3/3，第二轮在创建资源前证明上轮 alias、密文与临时文件零残留。
+- 安全扫描：Logcat 未发现受控 Refresh、数据库密钥、待验证邮箱、deviceId 或完整测试路径；未使用 EncryptedSharedPreferences、SharedPreferences 明文、BuildConfig secret 或 Android ID。
+- 完整证据：`docs/android-auth/evidence/task-09-atomic-credential-storage.md`。
+- 范围：未修改 backend、migration、Docker、业务 UI、Room Schema、网络认证、Task 08 证据或旧数据库；Task 10 未开始；不 push、不 merge。
