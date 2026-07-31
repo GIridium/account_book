@@ -13,6 +13,8 @@ import com.example.account_book.data.local.dao.TransactionDao
 import com.example.account_book.data.local.SyncState
 import com.example.account_book.data.mapper.toEntity
 import com.example.account_book.data.mapper.toDomainModel
+import com.example.account_book.security.DiagnosticCategory
+import com.example.account_book.security.SafeDiagnosticLogger
 
 object TransactionRepository {
     private lateinit var dao: TransactionDao
@@ -38,7 +40,7 @@ object TransactionRepository {
             val newId = dao.insertTransaction(entity)
             triggerBackgroundSync()
         } catch (e: Exception) {
-            android.util.Log.e("TransactionRepo", "Error adding transaction", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_WRITE_FAILED)
         }
     }
 
@@ -50,7 +52,7 @@ object TransactionRepository {
             dao.updateTransaction(entity)
             triggerBackgroundSync()
         } catch (e: Exception) {
-            android.util.Log.e("TransactionRepo", "Error updating transaction", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_WRITE_FAILED)
         }
     }
 
@@ -59,7 +61,7 @@ object TransactionRepository {
             dao.markAsDeleted(id)
             triggerBackgroundSync()
         } catch (e: Exception) {
-            android.util.Log.e("TransactionRepo", "Error deleting transaction", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_WRITE_FAILED)
         }
     }
 
@@ -67,7 +69,7 @@ object TransactionRepository {
         return try {
             dao.getAllTransactionsList().map { it.toDomainModel() }
         } catch (e: Exception) {
-            android.util.Log.e("TransactionRepo", "Error getting all transactions", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_LOAD_FAILED)
             emptyList()
         }
     }
@@ -80,7 +82,7 @@ object TransactionRepository {
             dao.insertTransaction(domainTrans.toEntity(SyncState.SYNCED))
             domainTrans
         } catch (e: Exception) {
-            android.util.Log.e("TransactionRepo", "Error getting transaction $id", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_LOAD_FAILED)
             // Fallback to local
             dao.getTransactionById(id)?.toDomainModel()
         }
@@ -159,7 +161,7 @@ object TransactionRepository {
                     try {
                         com.example.account_book.network.RetrofitClient.apiService.deleteTransaction(entity.id)
                         dao.deleteTransaction(entity.id)
-                    } catch (e: Exception) { android.util.Log.e("TransactionRepo", "Error syncing delete for ${entity.id}", e) }
+                    } catch (e: Exception) { SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_SYNC_FAILED) }
                 } else if (entity.syncState == SyncState.PENDING_UPDATE) {
                     try {
                         val networkTransaction = com.example.account_book.utils.Mapper.toNetworkTransaction(transaction)
@@ -177,7 +179,7 @@ object TransactionRepository {
                             } else {
                                 dao.updateTransaction(entity.copy(syncState = SyncState.SYNCED))
                             }
-                        } catch (e2: Exception) { android.util.Log.e("TransactionRepo", "Error syncing update/create for ${entity.id}", e2) }
+                        } catch (e2: Exception) { SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_SYNC_FAILED) }
                     }
                 }
             }
@@ -186,7 +188,7 @@ object TransactionRepository {
             val remoteList = try {
                 com.example.account_book.network.RetrofitClient.apiService.getTransactions()
             } catch (e: Exception) {
-                android.util.Log.e("TransactionRepo", "Error pulling transactions", e)
+                SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_SYNC_FAILED)
                 return // If backend is unavailable, skip pulling
             }
             val remoteTransactions = remoteList.map { com.example.account_book.utils.Mapper.toTransaction(it) }
@@ -209,7 +211,7 @@ object TransactionRepository {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e("TransactionRepo", "Error syncing data", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.TRANSACTION_SYNC_FAILED)
         }
     }
 

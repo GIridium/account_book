@@ -1,6 +1,5 @@
 package com.example.account_book.ui
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.account_book.data.BudgetRepository
@@ -13,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.util.Date
+import com.example.account_book.security.DiagnosticCategory
+import com.example.account_book.security.SafeDiagnosticLogger
 
 class MainViewModel : ViewModel() {
 
@@ -29,7 +30,7 @@ class MainViewModel : ViewModel() {
     private fun observeData() {
         viewModelScope.launch {
             TransactionRepository.getAllTransactionsFlow()
-                .catch { e -> Log.e("MainViewModel", "Error collecting transactions", e) }
+                .catch { e -> SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED) }
                 .collect { list ->
                     _transactions.value = list
                 }
@@ -37,7 +38,7 @@ class MainViewModel : ViewModel() {
 
         viewModelScope.launch {
             BudgetRepository.getAllBudgetsFlow()
-                .catch { e -> Log.e("MainViewModel", "Error collecting budgets", e) }
+                .catch { e -> SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED) }
                 .collect { list ->
                     _budgets.value = list
                 }
@@ -49,7 +50,7 @@ class MainViewModel : ViewModel() {
             try {
                 TransactionRepository.addTransaction(transaction)
             } catch (e: Exception) {
-                Log.e("MainViewModel", "Error adding transaction", e)
+                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
             }
         }
     }
@@ -59,7 +60,7 @@ class MainViewModel : ViewModel() {
             try {
                 TransactionRepository.updateTransaction(transaction)
             } catch (e: Exception) {
-                Log.e("MainViewModel", "Error updating transaction", e)
+                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
             }
         }
     }
@@ -69,7 +70,7 @@ class MainViewModel : ViewModel() {
             try {
                 TransactionRepository.deleteTransaction(id)
             } catch (e: Exception) {
-                Log.e("MainViewModel", "Error deleting transaction", e)
+                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
             }
         }
     }
@@ -79,7 +80,7 @@ class MainViewModel : ViewModel() {
             try {
                 BudgetRepository.syncBudgets(budgetsList)
             } catch (e: Exception) {
-                Log.e("MainViewModel", "Error saving budgets", e)
+                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
             }
         }
     }

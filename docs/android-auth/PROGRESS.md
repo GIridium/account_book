@@ -248,3 +248,16 @@
 - 安全扫描：Logcat 未发现受控 Refresh、数据库密钥、待验证邮箱、deviceId 或完整测试路径；未使用 EncryptedSharedPreferences、SharedPreferences 明文、BuildConfig secret 或 Android ID。
 - 完整证据：`docs/android-auth/evidence/task-09-atomic-credential-storage.md`。
 - 范围：未修改 backend、migration、Docker、业务 UI、Room Schema、网络认证、Task 08 证据或旧数据库；Task 10 未开始；不 push、不 merge。
+
+## 2026-07-31 — Task 10 备份、网络与日志安全收紧
+
+- 开始 HEAD：`9d0455dfecdedb1e78b13cd196171bb47edc259b`；分支 `feature/android-auth`；开始时工作区干净，Task 08/09 为祖先，`emulator-5554` 为 `device`（API 35、x86_64）。
+- 红灯：生产修改前 Task 10 策略测试 7/7 失败，确定性证明 Manifest 允许备份/明文、两套规则无排除、Retrofit BODY logging、18 处不安全异常日志、生产 NoopTarget 门禁和专用 SQLCipher Logcat 契约缺失。
+- 备份：正式 Manifest 固定 `allowBackup=false`；legacy 规则 9 个私有 domain 全排除，Android 12+ Cloud/D2D 各 9 个 domain 全排除。merged Manifest 与最终 Debug/Release APK 编译 XML 自动验证通过。
+- 网络：主配置与 Release 全局 cleartext=false；Debug 只精确放行 `10.0.2.2`、`localhost`、`127.0.0.1`、`::1` 的本地联调。ApprovedOriginPolicy 只接受 HTTPS 或上述 Debug origin；Release 未配置批准 HTTPS 时安全失败，不虚构域名或回退 HTTP。
+- 日志：生产 Application 在其他初始化前安装 SQLCipher `NoopTarget`，删除 HTTP BODY/HEADERS logger；类型受限 logger 只输出固定分类与内部随机 UUID。
+- 范围扩展日志修复：按追加授权精确替换 BudgetRepository 3、TransactionRepository 9、MainViewModel 6，共 18 处；除 imports 与日志表达式外未改变 API/DAO、catch、异常语义、返回/UI state、协程、重试或接口。完整源码扫描及 canary 注入测试通过。
+- 验收：Task 10 定向 JVM 13/13；完整 JVM 28/28；Debug/Release Manifest processing 与 assemble 均成功。完整 instrumentation 连续两轮均 4/4，第二轮创建资源前证明上轮 alias、密文和临时文件零残留；错误密钥、损坏密文和开库失败均保留密文且 Logcat 无受控秘密、业务值、文件名或完整路径。
+- 固定版本：SQLCipher Android 4.17.0、AndroidX SQLite 2.6.2、Room 2.6.1；Task 09 密文/原子发布与 Access Token 不持久化语义不变。
+- 完整证据：`docs/android-auth/evidence/task-10-android-backup-network-logging-hardening.md`。
+- 范围：backend、V1～V5、Docker、数据库、Redis、AI、共享账本、后端文档与旧 `account_book_db` 零修改；Task 11 未开始；不 push、不 merge。

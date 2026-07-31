@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
+import com.example.account_book.security.DiagnosticCategory
+import com.example.account_book.security.SafeDiagnosticLogger
 
 object BudgetRepository {
     private lateinit var dao: BudgetDao
@@ -25,7 +27,7 @@ object BudgetRepository {
         return try {
             RetrofitClient.apiService.getBudgets()
         } catch (e: Exception) {
-            android.util.Log.e("BudgetRepo", "Error getting budgets", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.BUDGET_LOAD_FAILED)
             emptyList()
         }
     }
@@ -34,7 +36,7 @@ object BudgetRepository {
          try {
             RetrofitClient.apiService.setBudget(budget)
         } catch (e: Exception) {
-            android.util.Log.e("BudgetRepo", "Error saving budget", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.BUDGET_WRITE_FAILED)
         }
     }
 
@@ -42,7 +44,7 @@ object BudgetRepository {
         try {
             RetrofitClient.apiService.deleteBudget(category)
         } catch (e: Exception) {
-            android.util.Log.e("BudgetRepo", "Error deleting budget", e)
+            SafeDiagnosticLogger.record(DiagnosticCategory.BUDGET_WRITE_FAILED)
         }
     }
 
