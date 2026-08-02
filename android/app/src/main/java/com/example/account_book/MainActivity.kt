@@ -48,12 +48,12 @@ import com.example.account_book.model.Budget
 import com.example.account_book.model.Category
 import com.example.account_book.ui.BudgetEditDialog
 import com.example.account_book.data.BudgetRepository
+import com.example.account_book.ui.maintenance.MaintenanceScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.filled.Add // 引入加号图标
-import com.example.account_book.data.local.AppDatabase
 
 
 // 时间筛选枚举
@@ -87,24 +87,11 @@ object ThemeState {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Initialize Room DB
-        val database = AppDatabase.getDatabase(this)
-        TransactionRepository.init(database.transactionDao())
-        BudgetRepository.init(database.budgetDao())
-
         setContent {
-            val isDarkMode by ThemeState.isDarkMode
             AccountBookTheme(
-                darkTheme = isDarkMode,
                 dynamicColor = false
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    AccountBookApp()
-                }
+                MaintenanceScreen()
             }
         }
     }

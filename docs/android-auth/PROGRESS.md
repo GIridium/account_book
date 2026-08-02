@@ -261,3 +261,16 @@
 - 固定版本：SQLCipher Android 4.17.0、AndroidX SQLite 2.6.2、Room 2.6.1；Task 09 密文/原子发布与 Access Token 不持久化语义不变。
 - 完整证据：`docs/android-auth/evidence/task-10-android-backup-network-logging-hardening.md`。
 - 范围：backend、V1～V5、Docker、数据库、Redis、AI、共享账本、后端文档与旧 `account_book_db` 零修改；Task 11 未开始；不 push、不 merge。
+
+## 2026-08-02 — Task 11A Debug 身份隔离与安全维护入口
+
+- 开始 HEAD：`d058e82c0244b8383b4761b156631d6796ce47ba`；分支 `feature/android-auth-cutover`；恢复时仅有 8 个批准范围内未暂存文件、staged 为 0、无 upstream。
+- 身份隔离：Debug 为 `com.example.account_book.cutover`、标签 `Account Book Cutover`；Release 保持 `com.example.account_book` 与正式名称 `account_book`；test 为 `com.example.account_book.cutover.test` 且只目标 Cutover；namespace 保持 `com.example.account_book`。
+- 入口切断：红灯精确证明旧 `AppDatabase.getDatabase`、两个 Repository 初始化与 `AccountBookApp` 从 `onCreate` 可达；转绿后 `MainActivity` 只渲染无副作用静态维护页，旧业务 composable 仅为不可达编译遗留。
+- 无安装门禁：入口测试 1/1、Manifest 安全测试 6/6、完整 JVM 30/30；Debug、Release 与 test APK 均构建成功，实际 Manifest/APK 身份解析通过。
+- 设备：`emulator-5554` 为 `device`，`Pixel_9_Pro_XL` / `sdk_gphone64_x86_64`，API 35、ABI x86_64；只安装 Cutover Debug 与 test APK，test 安装明确使用 `-r -t`，Release 未安装。
+- 设备验收：Cutover 前台 Activity、维护页定向 1/1、哨兵定向初始与最终各 1/1、完整 instrumentation 6/6；维护页无底部导航、业务入口、数据库打开或业务网络，Cutover 进程日志禁止模式命中 0。
+- 哨兵：SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`；完整套件前后零变化，WAL/SHM/journal 均为 0；主文件保留给 Task 11～18，其余测试资源清理断言全绿。
+- Stable：任务外预先安装；Task 11A 仅执行批准的只读 metadata 查询。安装前后摘要 SHA-256 均为 `f1b0bce08104e7cfea0a55b22d74978cd5313a3f5b6f07a7c70831ba7c17556d`；Stable Git HEAD/引用保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- 完整证据：`docs/android-auth/evidence/task-11a-debug-identity-and-maintenance-entry.md`。
+- 范围：未定义新 Room schema、未接认证/业务 API、未读取或迁移旧数据；未安装 Release，未写 Stable，未操作 backend、Docker、PostgreSQL、Redis 或 SMTP；Task 11 未开始；不 push、不 merge、不 amend。

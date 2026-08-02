@@ -79,6 +79,42 @@ class ManifestSecurityPolicyTest {
     }
 
     @Test
+    fun mergedAndPackagedBuildIdentitiesAreIsolated() {
+        val mergedDebug = mergedManifest("debug", "processDebugMainManifest")
+        val mergedRelease = mergedManifest("release", "processReleaseMainManifest")
+        assertEquals(CUTOVER_APPLICATION_ID, mergedDebug.getAttribute("package"))
+        assertEquals(STABLE_APPLICATION_ID, mergedRelease.getAttribute("package"))
+
+        val debugApplication = mergedDebug.getElementsByTagName("application").item(0) as Element
+        val releaseApplication = mergedRelease.getElementsByTagName("application").item(0) as Element
+        listOf(debugApplication, releaseApplication).forEach { application ->
+            assertEquals("com.example.account_book.AccountBookApplication", application.androidAttribute("name"))
+            val activity = application.getElementsByTagName("activity").item(0) as Element
+            assertEquals("com.example.account_book.MainActivity", activity.androidAttribute("name"))
+        }
+
+        val debugBadging = dumpBadging(debugApk())
+        val releaseBadging = dumpBadging(releaseApk())
+        assertTrue(debugBadging.lineSequence().any { it.startsWith("package: name='$CUTOVER_APPLICATION_ID'") })
+        assertTrue(releaseBadging.lineSequence().any { it.startsWith("package: name='$STABLE_APPLICATION_ID'") })
+        assertTrue(debugBadging.lineSequence().any { it == "application-label:'$CUTOVER_LABEL'" })
+        assertTrue(releaseBadging.lineSequence().any { it == "application-label:'$STABLE_LABEL'" })
+
+        val debugPackagedManifest = dumpXml(debugApk(), "AndroidManifest.xml")
+        val releasePackagedManifest = dumpXml(releaseApk(), "AndroidManifest.xml")
+        listOf(debugPackagedManifest, releasePackagedManifest).forEach { manifest ->
+            assertTrue(manifest.contains("com.example.account_book.AccountBookApplication"))
+            assertTrue(manifest.contains("com.example.account_book.MainActivity"))
+        }
+
+        val namespaceDeclarations = Regex("""(?m)^\s*namespace\s*=\s*\"([^\"]+)\"\s*$""")
+            .findAll(File(androidRoot(), "app/build.gradle.kts").readText())
+            .map { it.groupValues[1] }
+            .toList()
+        assertEquals(listOf(STABLE_APPLICATION_ID), namespaceDeclarations)
+    }
+
+    @Test
     fun compiledNetworkConfigurationAllowsOnlyDebugLoopbackCleartext() {
         val debug = dumpXml(debugApk(), NETWORK_CONFIG)
         val release = dumpXml(releaseApk(), NETWORK_CONFIG)
@@ -120,6 +156,10 @@ class ManifestSecurityPolicyTest {
     }
 
     private fun mergedApplication(variant: String, task: String): Element {
+        return mergedManifest(variant, task).getElementsByTagName("application").item(0) as Element
+    }
+
+    private fun mergedManifest(variant: String, task: String): Element {
         val file = File(androidRoot(), "app/build/intermediates/merged_manifest/$variant/$task/AndroidManifest.xml")
         assertTrue("Required merged manifest does not exist", file.isFile)
         val factory = DocumentBuilderFactory.newInstance().apply {
@@ -130,7 +170,7 @@ class ManifestSecurityPolicyTest {
             setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "")
             setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "")
         }
-        return factory.newDocumentBuilder().parse(file).getElementsByTagName("application").item(0) as Element
+        return factory.newDocumentBuilder().parse(file).documentElement
     }
 
     private fun Element.androidAttribute(name: String): String =
@@ -153,6 +193,11 @@ class ManifestSecurityPolicyTest {
         return runAapt("dump", "xmltree", apk.absolutePath, "--file", packagedPath)
     }
 
+    private fun dumpBadging(apk: File): String {
+        assertTrue("Required APK does not exist", apk.isFile)
+        return runAapt("dump", "badging", apk.absolutePath)
+    }
+
     private fun runAapt(vararg arguments: String): String {
         val process = ProcessBuilder(aapt2().absolutePath, *arguments)
             .redirectErrorStream(true)
@@ -163,10 +208,15 @@ class ManifestSecurityPolicyTest {
     }
 
     private fun aapt2(): File {
-        val properties = Properties().apply {
-            FileInputStream(File(androidRoot(), "local.properties")).use(::load)
+        val localProperties = File(androidRoot(), "local.properties")
+        val configuredSdk = if (localProperties.isFile) {
+            Properties().apply {
+                FileInputStream(localProperties).use(::load)
+            }.getProperty("sdk.dir")
+        } else {
+            System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
         }
-        val sdk = File(requireNotNull(properties.getProperty("sdk.dir")))
+        val sdk = File(requireNotNull(configuredSdk) { "ANDROID_SDK_NOT_CONFIGURED" })
         val executable = if (System.getProperty("os.name").startsWith("Windows")) "aapt2.exe" else "aapt2"
         return File(sdk, "build-tools").listFiles().orEmpty()
             .filter(File::isDirectory)
@@ -201,6 +251,10 @@ class ManifestSecurityPolicyTest {
     companion object {
         private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
         private const val NETWORK_CONFIG = "res/xml/network_security_config.xml"
+        private const val STABLE_APPLICATION_ID = "com.example.account_book"
+        private const val CUTOVER_APPLICATION_ID = "com.example.account_book.cutover"
+        private const val STABLE_LABEL = "account_book"
+        private const val CUTOVER_LABEL = "Account Book Cutover"
         private val PRIVATE_DOMAINS = listOf(
             "root",
             "file",

@@ -21,6 +21,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".cutover"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
