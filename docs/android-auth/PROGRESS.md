@@ -274,3 +274,18 @@
 - Stable：任务外预先安装；Task 11A 仅执行批准的只读 metadata 查询。安装前后摘要 SHA-256 均为 `f1b0bce08104e7cfea0a55b22d74978cd5313a3f5b6f07a7c70831ba7c17556d`；Stable Git HEAD/引用保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
 - 完整证据：`docs/android-auth/evidence/task-11a-debug-identity-and-maintenance-entry.md`。
 - 范围：未定义新 Room schema、未接认证/业务 API、未读取或迁移旧数据；未安装 Release，未写 Stable，未操作 backend、Docker、PostgreSQL、Redis 或 SMTP；Task 11 未开始；不 push、不 merge、不 amend。
+
+## 2026-08-02 — Task 11 新每用户加密 Room Schema
+
+- 开始 HEAD：`49a8255c7cc69dbd9332a9aa7eb7abfd3d8b3279`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Task 11A evidence 提交与 HEAD 一致。
+- 红灯：只新增 JVM schema 合同测试后为 4 tests、4 failures，失败仅因批准的 `data.user` 六表定义与导出 schema 不存在；最小实现后定向 4/4、完整 JVM 34/34。
+- Schema：新增 version 1、`exportSchema=true` 的 `UserDatabase`，固定 books/categories/transactions/budgets/sync_operations/conflicts 六表；所有业务/Outbox/Conflict 行携带 bookKey，Transaction UUID localId 与 nullable remoteId 分离，Budget 使用复合键，三个金额列均为 Long/SQLite INTEGER。
+- 完整性：Category code 为主键并保留 active/lastSeen；Transaction、Budget、Outbox 的 Category 引用及 Conflict 的 operation/bookKey 关联均使用非级联复合外键；Outbox sequence 为 AUTOINCREMENT 且 operationId 唯一，保存幂等、尝试、错误和 DELETE 证据。
+- Room 导出：`android/app/schemas/com.example.account_book.data.user.UserDatabase/1.json` 包含 6 entities，identity hash `4868a77867917a122c9fced943721210`，SHA-256 `cbbf61a1d07f60f8fb34318bd5c9c64f3483272997dfa5df3e2bc02609315ab6`；Debug/Release 重复生成字节级一致。
+- 固定依赖：SQLCipher Android 4.17.0、AndroidX SQLite 2.6.2、Room 2.6.1；测试使用 SecureRandom 二进制 ByteArray 密钥和最终关闭后清零的 factory 专用副本，无 String passphrase、destructive fallback 或生产开库入口。
+- 设备验收：`emulator-5554`（API 35、x86_64）；Task 11 定向 instrumentation 1/1，最终完整 Cutover instrumentation 7/7。正确密钥重开、加密文件头、错误密钥/损坏密文不覆盖、DAO/约束/sequence、日志安全与测试资源前后归零均通过。
+- 安全启动：最终 Cutover 冷启动为 COLD，前台 Activity 属于 Cutover；维护页继续零旧/新数据库、零认证/业务网络、零业务入口，目标进程 23 行 Logcat 的禁止模式命中 0。
+- 哨兵：SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`；Task 11 前后零变化，WAL/SHM/journal 均为 0，主文件继续保留。
+- Stable：metadata 摘要前后均为 `f1b0bce08104e7cfea0a55b22d74978cd5313a3f5b6f07a7c70831ba7c17556d`；Git HEAD/引用保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- 完整证据：`docs/android-auth/evidence/task-11-per-user-room-schema.md`。
+- 范围：未修改旧持久化源码、认证、网络、backend、Flyway、Docker、PostgreSQL、Redis、SMTP、AI 或共享业务；未安装 Release，未 push、merge、rebase、reset 或 amend；Task 12 未开始。
