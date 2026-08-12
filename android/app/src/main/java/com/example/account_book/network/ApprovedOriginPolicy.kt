@@ -11,20 +11,41 @@ internal object ApprovedOriginPolicy {
         "http://[::1]:8080/",
     )
 
-    fun requireApproved(origin: String, isDebuggable: Boolean): HttpUrl {
-        val parsed = origin.toHttpUrlOrNull() ?: reject()
-        val isOriginOnly = parsed.encodedUsername.isEmpty() &&
-            parsed.encodedPassword.isEmpty() &&
-            parsed.encodedPath == "/" &&
-            parsed.query == null &&
-            parsed.fragment == null
+    fun requireApproved(
+        origin: String,
+        isDebuggable: Boolean,
+        releaseHttpsOrigins: Set<String> = emptySet(),
+    ): HttpUrl {
+        val parsed = parseOriginOnly(origin)
+        val approvedReleaseOrigins = releaseHttpsOrigins.mapTo(mutableSetOf()) { configuredOrigin ->
+            val configured = parseOriginOnly(configuredOrigin)
+            if (configured.scheme != "https") reject()
+            configured.originKey()
+        }
 
-        if (!isOriginOnly) reject()
-
-        if (parsed.scheme == "https" && parsed.port == 443) return parsed
-        if (isDebuggable && origin in debugLoopbackOrigins) return parsed
+        if (parsed.scheme == "https" && parsed.originKey() in approvedReleaseOrigins) return parsed
+        if (isDebuggable && parsed.toString() in debugLoopbackOrigins) return parsed
         reject()
     }
+
+    fun isSameOrigin(expected: HttpUrl, actual: HttpUrl): Boolean =
+        expected.scheme == actual.scheme && expected.host == actual.host && expected.port == actual.port
+
+    private fun parseOriginOnly(origin: String): HttpUrl {
+        val parsed = origin.toHttpUrlOrNull() ?: reject()
+        if (
+            parsed.encodedUsername.isNotEmpty() ||
+            parsed.encodedPassword.isNotEmpty() ||
+            parsed.encodedPath != "/" ||
+            parsed.query != null ||
+            parsed.fragment != null
+        ) {
+            reject()
+        }
+        return parsed
+    }
+
+    private fun HttpUrl.originKey(): String = "$scheme://$host:$port"
 
     private fun reject(): Nothing = throw IllegalArgumentException("UNAPPROVED_ORIGIN")
 }

@@ -16,7 +16,32 @@ import javax.xml.parsers.DocumentBuilderFactory
 class ManifestSecurityPolicyTest {
     @Test
     fun approvedOriginPolicyIsHttpsOnlyExceptExactDebugLoopbackOrigins() {
-        assertEquals("https://api.example.test/", ApprovedOriginPolicy.requireApproved("https://api.example.test/", false).toString())
+        val testReleaseAllowlist = setOf("https://api.example.invalid/")
+        assertRejected("https://api.example.invalid/", isDebuggable = false)
+        assertEquals(
+            "https://api.example.invalid/",
+            ApprovedOriginPolicy.requireApproved(
+                origin = "https://api.example.invalid/",
+                isDebuggable = false,
+                releaseHttpsOrigins = testReleaseAllowlist,
+            ).toString(),
+        )
+        assertEquals(
+            "https://api.example.invalid/",
+            ApprovedOriginPolicy.requireApproved(
+                origin = "https://api.example.invalid:443/",
+                isDebuggable = false,
+                releaseHttpsOrigins = testReleaseAllowlist,
+            ).toString(),
+        )
+        listOf(
+            "https://other.example.invalid/",
+            "https://api.example.invalid:8443/",
+            "https://api.example.invalid.evil.invalid/",
+            "https://sub.api.example.invalid/",
+        ).forEach { origin ->
+            assertRejected(origin, isDebuggable = false, releaseHttpsOrigins = testReleaseAllowlist)
+        }
         listOf(
             "http://10.0.2.2:8080/",
             "http://localhost:8080/",
@@ -36,9 +61,11 @@ class ManifestSecurityPolicyTest {
             "http://0177.0.0.1:8080/",
             "http://user@127.0.0.1:8080/",
             "http://192.168.1.10:8080/",
-            "https://api.example.test:8443/",
-            "https://api.example.test/path",
-            "https://api.example.test/?query=value",
+            "https://api.example.invalid:8443/",
+            "https://api.example.invalid/path",
+            "https://api.example.invalid/?query=value",
+            "https://api.example.invalid/#fragment",
+            "https://user@api.example.invalid/",
             "not-an-origin",
         ).forEach { origin -> assertRejected(origin, isDebuggable = true) }
     }
@@ -239,9 +266,13 @@ class ManifestSecurityPolicyTest {
 
     private fun String.countOccurrences(value: String): Int = windowed(value.length).count { it == value }
 
-    private fun assertRejected(origin: String, isDebuggable: Boolean) {
+    private fun assertRejected(
+        origin: String,
+        isDebuggable: Boolean,
+        releaseHttpsOrigins: Set<String> = emptySet(),
+    ) {
         try {
-            ApprovedOriginPolicy.requireApproved(origin, isDebuggable)
+            ApprovedOriginPolicy.requireApproved(origin, isDebuggable, releaseHttpsOrigins)
             fail("Unapproved origin was accepted")
         } catch (failure: IllegalArgumentException) {
             assertEquals("UNAPPROVED_ORIGIN", failure.message)

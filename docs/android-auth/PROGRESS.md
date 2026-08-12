@@ -318,3 +318,16 @@
 - Stable：只读 metadata 同口径前后 SHA-256 均为 `41d1612e350d7bd9f5a5fbb6283003e21dab5f79647fa49c5c2adae0566f622f`；Git 分支 `feature/android-auth`，HEAD/引用均保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净，未启动或写入 Stable 包。
 - 完整证据：`docs/android-auth/evidence/task-12-user-database-manager.md`。
 - 范围：未修改 Gradle、Manifest、资源、MainActivity、UserDatabase schema、认证、网络、backend 或 Flyway；未操作 Docker/PostgreSQL/Redis/SMTP，未 push/merge/rebase/reset/amend；Task 13 未开始。
+
+## 2026-08-12 — Task 13 受控认证与业务 API 客户端
+
+- 开始 HEAD：`50606d6eb5969e3f7770ea4a591a31dbe4de049f`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Stable Git 与 Task 12 哨兵门禁通过。
+- 三客户端：public-auth 只承载 6 个公开 Auth；authorized 同时承载 4 个 Protected Auth 和 9 个 Business V5；refresh 只承载 refresh。三者实例独立、关闭 redirect/连接重试、timeout 有限、无 HTTP logger；refresh 无 Authenticator，Task 14 single-flight 未实现。
+- 安全边界：调用方预置 Authorization、缺失/非法 Access Token、非精确 scheme/host/effective port 均在发网前失败。Release 默认 allowlist 为空并 fail closed；测试 `.invalid` origin 只作为显式测试参数，未进入 production 默认值、BuildConfig、Manifest 或资源。Debug 只保留四个 8080 loopback origin。
+- 真实契约：11 个认证端点的方法、固定路径、状态码、请求/响应字段全部对齐后端。BusinessApi 覆盖 5 Transaction、3 Budget、1 Category；Category 仅四个真实字段。金额只以 Long cents 暴露，严格普通十进制 wire 转换不舍入并拒绝指数、负数、溢出、字符串、NaN/Infinity。
+- 错误处理：16 KiB 有界读取；400/401/403/404/409/429/5xx 受控分类；status mismatch、缺失/类型/重复/未知字段、空/截断/超限 body 均 fail closed；204 不解析，5xx 不暴露服务端细节，Retry-After 只接受非负十进制整数。
+- 唯一范围扩展：`ManifestSecurityPolicyTest.kt` 经用户明确授权，只把旧“Release 接受任意 HTTPS”断言强化为默认 fail closed 与显式测试 allowlist 精确匹配；Manifest、备份、包身份、Debug 网络等既有安全断言未删除、跳过、弱化或改名规避。
+- TDD：生产类型缺失时 20 个 Task 13 测试与 6 个 Manifest 安全测试在编译门禁按预期失败；实现后定向 26/26，完整 JVM 66/66。Debug、Release、test APK 构建成功；实际身份分别为 `com.example.account_book.cutover`、`com.example.account_book`、`com.example.account_book.cutover.test`，test target 为 Cutover。
+- 设备：`emulator-5554`（`sdk_gphone64_x86_64`、API 35、ABI x86_64）；只安装 Cutover Debug 与 `-r -t` test APK，Release 未安装。完整 instrumentation 连续两轮均 11/11；冷启动前台精确为 Cutover MainActivity，维护页 0 clickable/0 业务入口，零数据库、零业务网络、零旧 DAO/Repository 初始化，目标进程敏感日志命中 0。
+- 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecar 0/0/0 前后零变化；其余测试资源归零。Stable metadata 前后 SHA-256 均为 `d95cdb1bc50f98a8258b3952d55d95eb2021245cd44ded08a9048e905a0ef939`，Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- 完整证据：`docs/android-auth/evidence/task-13-controlled-api-clients.md`。未修改 Gradle、Manifest、资源、Application、MainActivity、旧网络文件、后端、Flyway、V1～V5 或 Room schema；未连接真实服务，未操作 Docker/PostgreSQL/Redis/SMTP；未 push/merge/rebase/reset/amend；Task 14 未开始。
