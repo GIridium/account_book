@@ -14,9 +14,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE code = :code")
     suspend fun findByCode(code: String): CategoryEntity?
 
-    @Query("SELECT * FROM categories WHERE bookKey = :bookKey ORDER BY code")
-    suspend fun findByBook(bookKey: String): List<CategoryEntity>
+    @Query("SELECT * FROM categories ORDER BY code")
+    suspend fun findAll(): List<CategoryEntity>
 
-    @Query("DELETE FROM categories WHERE code = :code")
-    suspend fun deleteByCode(code: String): Int
+    @Query("SELECT * FROM categories WHERE isActive = 1 ORDER BY code")
+    suspend fun findActive(): List<CategoryEntity>
 }

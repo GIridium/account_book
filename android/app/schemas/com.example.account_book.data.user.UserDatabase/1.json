@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "4868a77867917a122c9fced943721210",
+    "identityHash": "916fdd90fdf6306ed4e1581514c15919",
     "entities": [
       {
         "tableName": "books",
@@ -62,17 +62,11 @@
       },
       {
         "tableName": "categories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`code` TEXT NOT NULL, `bookKey` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `icon` TEXT, `isActive` INTEGER NOT NULL, `lastSeenInCatalogAt` INTEGER NOT NULL, PRIMARY KEY(`code`), FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`code` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `icon` TEXT, `isActive` INTEGER NOT NULL, `lastSeenInCatalogAt` INTEGER NOT NULL, PRIMARY KEY(`code`))",
         "fields": [
           {
             "fieldPath": "code",
             "columnName": "code",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "bookKey",
-            "columnName": "bookKey",
             "affinity": "TEXT",
             "notNull": true
           },
@@ -113,44 +107,12 @@
             "code"
           ]
         },
-        "indices": [
-          {
-            "name": "index_categories_bookKey",
-            "unique": false,
-            "columnNames": [
-              "bookKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_categories_bookKey` ON `${TABLE_NAME}` (`bookKey`)"
-          },
-          {
-            "name": "index_categories_code_bookKey",
-            "unique": true,
-            "columnNames": [
-              "code",
-              "bookKey"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_categories_code_bookKey` ON `${TABLE_NAME}` (`code`, `bookKey`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "books",
-            "onDelete": "NO ACTION",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "bookKey"
-            ],
-            "referencedColumns": [
-              "bookKey"
-            ]
-          }
-        ]
+        "indices": [],
+        "foreignKeys": []
       },
       {
         "tableName": "transactions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localId` TEXT NOT NULL, `remoteId` INTEGER, `bookKey` TEXT NOT NULL, `clientTransactionId` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `categoryCode` TEXT NOT NULL, `type` TEXT NOT NULL, `remark` TEXT, `merchant` TEXT, `occurredAt` INTEGER NOT NULL, `createdAt` INTEGER, `serverVersion` INTEGER NOT NULL, `lastMutationId` TEXT, `syncState` TEXT NOT NULL, PRIMARY KEY(`localId`), FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryCode`, `bookKey`) REFERENCES `categories`(`code`, `bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localId` TEXT NOT NULL, `remoteId` INTEGER, `bookKey` TEXT NOT NULL, `clientTransactionId` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `categoryCode` TEXT NOT NULL, `type` TEXT NOT NULL, `remark` TEXT, `merchant` TEXT, `occurredAt` INTEGER NOT NULL, `createdAt` INTEGER, `serverVersion` INTEGER NOT NULL, `lastMutationId` TEXT, `syncState` TEXT NOT NULL, PRIMARY KEY(`localId`), FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryCode`) REFERENCES `categories`(`code`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "localId",
@@ -300,19 +262,17 @@
             "onDelete": "NO ACTION",
             "onUpdate": "NO ACTION",
             "columns": [
-              "categoryCode",
-              "bookKey"
+              "categoryCode"
             ],
             "referencedColumns": [
-              "code",
-              "bookKey"
+              "code"
             ]
           }
         ]
       },
       {
         "tableName": "budgets",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`bookKey` TEXT NOT NULL, `categoryCode` TEXT NOT NULL, `limitCents` INTEGER NOT NULL, `spentCents` INTEGER NOT NULL, `serverVersion` INTEGER NOT NULL, `lastMutationId` TEXT, `syncState` TEXT NOT NULL, PRIMARY KEY(`bookKey`, `categoryCode`), FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryCode`, `bookKey`) REFERENCES `categories`(`code`, `bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`bookKey` TEXT NOT NULL, `categoryCode` TEXT NOT NULL, `limitCents` INTEGER NOT NULL, `spentCents` INTEGER NOT NULL, `serverVersion` INTEGER NOT NULL, `lastMutationId` TEXT, `syncState` TEXT NOT NULL, PRIMARY KEY(`bookKey`, `categoryCode`), FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryCode`) REFERENCES `categories`(`code`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "bookKey",
@@ -393,19 +353,17 @@
             "onDelete": "NO ACTION",
             "onUpdate": "NO ACTION",
             "columns": [
-              "categoryCode",
-              "bookKey"
+              "categoryCode"
             ],
             "referencedColumns": [
-              "code",
-              "bookKey"
+              "code"
             ]
           }
         ]
       },
       {
         "tableName": "sync_operations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `operationId` TEXT NOT NULL, `entityType` TEXT NOT NULL, `entityLocalId` TEXT NOT NULL, `knownRemoteId` INTEGER, `bookKey` TEXT NOT NULL, `categoryCode` TEXT, `operationType` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `expectedVersion` INTEGER NOT NULL, `normalizedTargetState` TEXT NOT NULL, `attemptState` TEXT NOT NULL, `status` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `nextAttemptAt` INTEGER, `lastErrorCategory` TEXT, `safeErrorCategory` TEXT, `deleteWasConfirmedSynced` INTEGER NOT NULL, `deleteRemoteIdEvidence` INTEGER, FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryCode`, `bookKey`) REFERENCES `categories`(`code`, `bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `operationId` TEXT NOT NULL, `entityType` TEXT NOT NULL, `entityLocalId` TEXT NOT NULL, `knownRemoteId` INTEGER, `bookKey` TEXT NOT NULL, `categoryCode` TEXT, `operationType` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `expectedVersion` INTEGER NOT NULL, `normalizedTargetState` TEXT NOT NULL, `attemptState` TEXT NOT NULL, `status` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `nextAttemptAt` INTEGER, `lastErrorCategory` TEXT, `safeErrorCategory` TEXT, `deleteWasConfirmedSynced` INTEGER NOT NULL, `deleteRemoteIdEvidence` INTEGER, FOREIGN KEY(`bookKey`) REFERENCES `books`(`bookKey`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryCode`) REFERENCES `categories`(`code`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "sequence",
@@ -606,12 +564,10 @@
             "onDelete": "NO ACTION",
             "onUpdate": "NO ACTION",
             "columns": [
-              "categoryCode",
-              "bookKey"
+              "categoryCode"
             ],
             "referencedColumns": [
-              "code",
-              "bookKey"
+              "code"
             ]
           }
         ]
@@ -762,7 +718,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4868a77867917a122c9fced943721210')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '916fdd90fdf6306ed4e1581514c15919')"
     ]
   }
 }

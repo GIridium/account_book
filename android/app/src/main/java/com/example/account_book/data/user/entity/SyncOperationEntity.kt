@@ -23,8 +23,8 @@ import java.util.UUID
         ),
         ForeignKey(
             entity = CategoryEntity::class,
-            parentColumns = ["code", "bookKey"],
-            childColumns = ["categoryCode", "bookKey"],
+            parentColumns = ["code"],
+            childColumns = ["categoryCode"],
             onDelete = ForeignKey.NO_ACTION,
             onUpdate = ForeignKey.NO_ACTION,
         ),

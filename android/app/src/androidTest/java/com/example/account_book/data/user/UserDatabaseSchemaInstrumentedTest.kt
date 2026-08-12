@@ -90,6 +90,11 @@ class UserDatabaseSchemaInstrumentedTest {
         val generatedKey = ByteArray(DATABASE_KEY_BYTES).also(secureRandom::nextBytes)
         val businessMarker = "task11-business-${UUID.randomUUID()}"
         val categoryCode = "expense.task11_${UUID.randomUUID().toString().replace("-", "")}"
+        val inactiveCategoryCode = "expense.task11_inactive_${UUID.randomUUID().toString().replace("-", "")}"
+        val transactionOnlyCategoryCode = "expense.task11_transaction_${UUID.randomUUID().toString().replace("-", "")}"
+        val budgetOnlyCategoryCode = "expense.task11_budget_${UUID.randomUUID().toString().replace("-", "")}"
+        val outboxOnlyCategoryCode = "expense.task11_outbox_${UUID.randomUUID().toString().replace("-", "")}"
+        val sharedBookKey = "${UserDatabaseSchema.SHARED_BOOK_KEY_PREFIX}task11_${UUID.randomUUID()}"
         val transactionLocalId = UUID.randomUUID()
         val clientTransactionId = UUID.randomUUID()
         val firstOperationId = UUID.randomUUID()
@@ -101,16 +106,25 @@ class UserDatabaseSchemaInstrumentedTest {
             withWrappedDatabase(primaryName, files, crypto) { database ->
                 assertRuntimeSchema(database)
                 database.books().insert(BookEntity())
-                database.categories().insert(
-                    CategoryEntity(
-                        code = categoryCode,
-                        name = businessMarker,
-                        type = CategoryType.EXPENSE,
-                        icon = "task11_icon",
-                        isActive = true,
-                        lastSeenInCatalogAt = 1_000L,
+                database.books().insert(
+                    BookEntity(
+                        bookKey = sharedBookKey,
+                        type = BookType.SHARED,
+                        remoteBookId = 101L,
                     ),
                 )
+                database.categories().insert(category(categoryCode, businessMarker))
+                database.categories().insert(category(inactiveCategoryCode, "inactive", isActive = false))
+                database.categories().insert(category(transactionOnlyCategoryCode, "transaction-only"))
+                database.categories().insert(category(budgetOnlyCategoryCode, "budget-only"))
+                database.categories().insert(category(outboxOnlyCategoryCode, "outbox-only"))
+
+                assertEquals(5, database.categories().findAll().size)
+                assertEquals(
+                    setOf(categoryCode, transactionOnlyCategoryCode, budgetOnlyCategoryCode, outboxOnlyCategoryCode),
+                    database.categories().findActive().map { it.code }.toSet(),
+                )
+                assertFalse(requireNotNull(database.categories().findByCode(inactiveCategoryCode)).isActive)
 
                 val transaction = TransactionEntity(
                     localId = transactionLocalId,
@@ -128,6 +142,21 @@ class UserDatabaseSchemaInstrumentedTest {
                     syncState = UserSyncState.PENDING_CREATE,
                 )
                 database.transactions().insert(transaction)
+                val sharedTransaction = transaction.copy(
+                    localId = UUID.randomUUID(),
+                    bookKey = sharedBookKey,
+                    clientTransactionId = UUID.randomUUID(),
+                    remark = null,
+                )
+                database.transactions().insert(sharedTransaction)
+                database.transactions().insert(
+                    transaction.copy(
+                        localId = UUID.randomUUID(),
+                        clientTransactionId = UUID.randomUUID(),
+                        categoryCode = transactionOnlyCategoryCode,
+                        remark = null,
+                    ),
+                )
                 val budget = BudgetEntity(
                     categoryCode = categoryCode,
                     limitCents = 50_000L,
@@ -137,6 +166,18 @@ class UserDatabaseSchemaInstrumentedTest {
                     syncState = UserSyncState.PENDING_UPDATE,
                 )
                 database.budgets().insert(budget)
+                database.budgets().insert(
+                    budget.copy(
+                        bookKey = sharedBookKey,
+                        limitCents = 60_000L,
+                    ),
+                )
+                database.budgets().insert(
+                    budget.copy(
+                        categoryCode = budgetOnlyCategoryCode,
+                        limitCents = 70_000L,
+                    ),
+                )
 
                 val firstSequence = database.syncOperations().insert(
                     operation(
@@ -170,6 +211,23 @@ class UserDatabaseSchemaInstrumentedTest {
                         normalizedTargetState = "{}",
                     ),
                 )
+                database.syncOperations().insert(
+                    operation(
+                        operationId = UUID.randomUUID(),
+                        entityLocalId = sharedTransaction.localId.toString(),
+                        categoryCode = categoryCode,
+                        normalizedTargetState = "{}",
+                        bookKey = sharedBookKey,
+                    ),
+                )
+                database.syncOperations().insert(
+                    operation(
+                        operationId = UUID.randomUUID(),
+                        entityLocalId = UUID.randomUUID().toString(),
+                        categoryCode = outboxOnlyCategoryCode,
+                        normalizedTargetState = "{}",
+                    ),
+                )
 
                 assertTrue(firstSequence > 0)
                 assertTrue(deletedSequence > firstSequence)
@@ -177,6 +235,9 @@ class UserDatabaseSchemaInstrumentedTest {
                 assertEquals(transaction, database.transactions().findByLocalId(transactionLocalId))
                 assertNull(database.transactions().findByLocalId(transactionLocalId)?.remoteId)
                 assertEquals(12_345L, database.budgets().find(UserDatabaseSchema.PERSONAL_BOOK_KEY, categoryCode)?.spentCents)
+                assertEquals(categoryCode, database.transactions().findByBook(sharedBookKey).single().categoryCode)
+                assertEquals(categoryCode, database.budgets().findByBook(sharedBookKey).single().categoryCode)
+                assertEquals(categoryCode, database.syncOperations().findByBook(sharedBookKey).single().categoryCode)
 
                 database.conflicts().insert(
                     ConflictEntity(
@@ -195,17 +256,18 @@ class UserDatabaseSchemaInstrumentedTest {
                 )
                 assertEquals(1, database.conflicts().findByBook(UserDatabaseSchema.PERSONAL_BOOK_KEY).size)
 
-                assertNotNull(captureFailure { database.categories().deleteByCode(categoryCode) })
+                listOf(categoryCode, transactionOnlyCategoryCode, budgetOnlyCategoryCode, outboxOnlyCategoryCode).forEach { referencedCode ->
+                    assertNotNull(captureFailure {
+                        database.openHelper.writableDatabase.execSQL(
+                            "DELETE FROM categories WHERE code = ?",
+                            arrayOf(referencedCode),
+                        )
+                    })
+                    assertNotNull(database.categories().findByCode(referencedCode))
+                }
                 assertNotNull(captureFailure {
                     database.categories().insert(
-                        CategoryEntity(
-                            code = categoryCode,
-                            name = "duplicate",
-                            type = CategoryType.EXPENSE,
-                            icon = null,
-                            isActive = false,
-                            lastSeenInCatalogAt = 4_000L,
-                        ),
+                        category(categoryCode, "duplicate", isActive = false),
                     )
                 })
                 assertNotNull(captureFailure {
@@ -251,6 +313,11 @@ class UserDatabaseSchemaInstrumentedTest {
             listOf(
                 businessMarker,
                 categoryCode,
+                inactiveCategoryCode,
+                transactionOnlyCategoryCode,
+                budgetOnlyCategoryCode,
+                outboxOnlyCategoryCode,
+                sharedBookKey,
                 transactionLocalId.toString(),
                 clientTransactionId.toString(),
                 firstOperationId.toString(),
@@ -282,11 +349,43 @@ class UserDatabaseSchemaInstrumentedTest {
             tableNames,
         )
         assertEquals(UserDatabaseSchema.VERSION, database.openHelper.readableDatabase.version)
+        assertEquals(
+            setOf("code", "name", "type", "icon", "isActive", "lastSeenInCatalogAt"),
+            tableColumns(database, UserDatabaseSchema.CATEGORIES),
+        )
+        assertEquals(emptySet<String>(), foreignKeyColumns(database, UserDatabaseSchema.CATEGORIES))
+        val expectedBookAndCategoryForeignKeys = setOf(
+            "books:bookKey->bookKey:NO ACTION",
+            "categories:categoryCode->code:NO ACTION",
+        )
+        assertEquals(expectedBookAndCategoryForeignKeys, foreignKeyColumns(database, UserDatabaseSchema.TRANSACTIONS))
+        assertEquals(expectedBookAndCategoryForeignKeys, foreignKeyColumns(database, UserDatabaseSchema.BUDGETS))
+        assertEquals(expectedBookAndCategoryForeignKeys, foreignKeyColumns(database, UserDatabaseSchema.SYNC_OPERATIONS))
         assertEquals(2, foreignKeyCount(database, UserDatabaseSchema.TRANSACTIONS))
         assertEquals(2, foreignKeyCount(database, UserDatabaseSchema.BUDGETS))
         assertEquals(2, foreignKeyCount(database, UserDatabaseSchema.SYNC_OPERATIONS))
         assertEquals(2, foreignKeyCount(database, UserDatabaseSchema.CONFLICTS))
     }
+
+    private fun tableColumns(database: UserDatabase, table: String): Set<String> =
+        database.openHelper.readableDatabase.query("PRAGMA table_info(`$table`)").use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            }
+        }
+
+    private fun foreignKeyColumns(database: UserDatabase, table: String): Set<String> =
+        database.openHelper.readableDatabase.query("PRAGMA foreign_key_list(`$table`)").use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) {
+                    val referenceTable = cursor.getString(cursor.getColumnIndexOrThrow("table"))
+                    val from = cursor.getString(cursor.getColumnIndexOrThrow("from"))
+                    val to = cursor.getString(cursor.getColumnIndexOrThrow("to"))
+                    val onDelete = cursor.getString(cursor.getColumnIndexOrThrow("on_delete"))
+                    add("$referenceTable:$from->$to:$onDelete")
+                }
+            }
+        }
 
     private fun foreignKeyCount(database: UserDatabase, table: String): Int =
         database.openHelper.readableDatabase.query("PRAGMA foreign_key_list(`$table`)").use { cursor ->
@@ -303,6 +402,7 @@ class UserDatabaseSchemaInstrumentedTest {
         entityLocalId: String,
         categoryCode: String,
         normalizedTargetState: String,
+        bookKey: String = UserDatabaseSchema.PERSONAL_BOOK_KEY,
         operationType: SyncOperationType = SyncOperationType.CREATE,
         knownRemoteId: Long? = null,
         deleteWasConfirmedSynced: Boolean = false,
@@ -312,6 +412,7 @@ class UserDatabaseSchemaInstrumentedTest {
         entityType = SyncEntityType.TRANSACTION,
         entityLocalId = entityLocalId,
         knownRemoteId = knownRemoteId,
+        bookKey = bookKey,
         categoryCode = categoryCode,
         operationType = operationType,
         mutationId = UUID.randomUUID(),
@@ -325,6 +426,19 @@ class UserDatabaseSchemaInstrumentedTest {
         safeErrorCategory = null,
         deleteWasConfirmedSynced = deleteWasConfirmedSynced,
         deleteRemoteIdEvidence = deleteRemoteIdEvidence,
+    )
+
+    private fun category(
+        code: String,
+        name: String,
+        isActive: Boolean = true,
+    ): CategoryEntity = CategoryEntity(
+        code = code,
+        name = name,
+        type = CategoryType.EXPENSE,
+        icon = "task11_icon",
+        isActive = isActive,
+        lastSeenInCatalogAt = 1_000L,
     )
 
     private suspend fun <T> withWrappedDatabase(

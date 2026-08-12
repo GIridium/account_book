@@ -3,8 +3,10 @@
 - 日期：2026-08-02
 - 分支：`feature/android-auth-cutover`
 - Task 11 前置 SHA：`49a8255c7cc69dbd9332a9aa7eb7abfd3d8b3279`
-- 本文件所在 Task 11 提交：执行 `git log -1 --format=%H -- docs/android-auth/evidence/task-11-per-user-room-schema.md` 取得
+- 原 Task 11 提交：`3421972b5a669658f692c99d2a00b3a699f2d6d1`
 - 范围：只完成 Task 11；Task 12 未开始。
+
+> 2026-08-12 独立复核确认原 Task 11 把用户级 Category 目录错误建模为 book-scoped。下方 2026-08-02 内容保留为原提交的历史证据；当前权威事实见文末“独立复核修复”。修复使用独立提交，未 amend 或改写原 Task 11 历史。
 
 ## 开始门禁与受保护范围
 
@@ -101,3 +103,51 @@ Task 11 开始、定向测试、完整 instrumentation、最终冷启动前后�
 | WAL/SHM/journal | 0/0/0 | 0/0/0 |
 
 批准范围、秘密扫描、金额类型、schema 列、生产 runtime/legacy 引用、后端/Flyway 零变化与 `git diff --check` 在提交前复核。未修改 MainActivity、MaintenanceScreen、旧 AppDatabase、旧 Entity/DAO/Repository、认证、网络、backend 或 Flyway V1～V5；未启动 Docker、PostgreSQL、Redis、SMTP 或真实网络服务。未安装 Release，未 push、merge、rebase、reset 或 amend。Task 12 尚未开始。
+
+## 2026-08-12 独立复核修复
+
+- 修复基线：`3421972b5a669658f692c99d2a00b3a699f2d6d1`；分支 `feature/android-auth-cutover`；无 upstream；开始时两个工作区均干净。
+- 修复提交：独立提交 `fix: keep category catalog user scoped`；执行 `git log -1 --format=%H -- docs/android-auth/evidence/task-11-per-user-room-schema.md` 解析完整 SHA。没有 amend 原 Task 11 提交。
+- 复核依据：后端 `CategoryResponse` 只包含 `code/name/type/icon`；Android Category 缓存在每个已认证用户各自独立的 SQLCipher Room 中。Category 因此是 user-scoped directory，不是 book-scoped；Transaction、Budget 与 Outbox 仍是 book-scoped。
+
+### 红灯与最小修复
+
+先只修改 `UserDatabaseSchemaContractTest`。定向 JVM XML 取得 6 tests、3 failures、0 errors、0 skipped；三个失败精确对应 Category 仍含 `bookKey`/Book 外键、三个复合 Category 外键，以及 DAO 仍暴露按 book 查询和物理删除。外层命令在结果生成后达到执行时限，但 XML 已完整落盘并只显示上述合同失败。
+
+最小修复保持数据库版本为 1，不新增 1→2 migration：该新每用户数据库仍无生产 opener、正式发布或生产用户数据。六张表及其余设计约束不变：
+
+| 表 | 修复后权威事实 |
+| --- | --- |
+| `books` | `bookKey` 主键及 future shared reservation 字段不变；没有共享成员、权限、业务 UI 或网络实现 |
+| `categories` | `code` 是当前用户数据库内唯一主键；字段只有 `code/name/type/icon/isActive/lastSeenInCatalogAt`；没有 `bookKey`、Book 外键或冗余索引 |
+| `transactions` | 身份、金额与 `bookKey` 不变；Book 外键不变；Category 外键为单列 `categoryCode → categories.code` |
+| `budgets` | 主键仍为 `(bookKey, categoryCode)`，金额与同步字段不变；Book 外键不变；Category 外键为单列 `categoryCode → categories.code` |
+| `sync_operations` | Outbox 字段、sequence/operationId 约束与 `bookKey` 不变；Book 外键不变；Category 外键为单列 `categoryCode → categories.code` |
+| `conflicts` | 字段、Book 与 operation 复合引用全部不变 |
+
+所有历史引用继续使用 `NO ACTION`。生产 `CategoryDao` 只提供按 code、完整用户目录和 active 目录读取，不按 `bookKey` 查询、不物理清理 inactive Category，也不暴露删除方法。instrumentation 仅用受控 raw SQL 验证：被 Transaction、Budget 或 Outbox 中任意一种引用的 Category 都不能删除，原行仍存在；inactive 行仍保留且只从 active 目录排除。
+
+### Schema 与运行验收
+
+- Room schema 路径仍为 `android/app/schemas/com.example.account_book.data.user.UserDatabase/1.json`；version 1；6 entities。
+- 新 identity hash：`916fdd90fdf6306ed4e1581514c15919`。
+- 新文件 SHA-256：`0a8c647da9eeb8bf6453766afebe68cafea94eb3cabbffdb97325d25aea5140b`；完整 JVM 与 Debug/Release/Test APK 构建前后字节级一致。
+- JSON 与 runtime PRAGMA 均证明 Category 无 `bookKey`/外键，三个引用表各自保留 `bookKey → books.bookKey`，且 Category 只以单列 `categoryCode → categories.code`、`NO ACTION` 引用。
+- personal Book 与一个 synthetic shared Book 的 Transaction、Budget 和 Outbox 行同时引用同一个 Category code，均成功；这只验证 schema extensibility，不实现共享业务、成员、权限、UI 或网络。
+- Transaction UUID/nullable remoteId、Budget 复合主键、Outbox 字段、Book shared reservations、三个 Kotlin Long/SQLite INTEGER 金额列均未改变；新生产 schema 仍无 Float/Double、认证秘密字段或 destructive fallback。
+
+测试与构建结果：
+
+- 定向 JVM：6/6；完整 Debug JVM：36 tests、0 failures、0 errors、0 skipped。
+- `assembleDebug`、`assembleRelease`、`assembleDebugAndroidTest`：全部成功。
+- 实际 Debug APK：`com.example.account_book.cutover`，label `Account Book Cutover`；实际 Release APK：`com.example.account_book`，label `account_book`；实际 test APK：`com.example.account_book.cutover.test`，target `com.example.account_book.cutover`；namespace 仍为 `com.example.account_book`。
+- 只安装 Cutover Debug（`install -r`）和 test APK（`install -r -t`）；没有安装 Release。
+- `emulator-5554`：`sdk_gphone64_x86_64`，API 35，ABI `x86_64`；Task 11 schema instrumentation 1/1；完整 Cutover instrumentation 7/7。
+- Cutover 冷启动为 `COLD`，前台组件精确为 `com.example.account_book.cutover/com.example.account_book.MainActivity`。维护页 instrumentation 与静态入口合同继续证明无底部导航或账目、预算、AI、共享、添加账本入口；正常入口不引用或打开旧/新数据库、DAO/Repository，也不发起 refresh、认证、Category 或业务 HTTP。Cutover PID 的 21 行 Logcat 中数据库、网络、秘密和原始异常禁止模式均命中 0。
+- Task 11 测试的 `@Before`/`@After` 在定向与完整套件中继续证明测试数据库、sidecar、包装密文、临时文件和 test alias 前后归零；唯一保留的是跨 Task 哨兵。
+
+跨 Task 哨兵在安装后、Task 11 instrumentation、完整 instrumentation 和最终冷启动后均通过既有测试，最终 marker 为：SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、长度 40 bytes、mtime `1785651825805`、WAL/SHM/journal 0、`unchanged=true`。
+
+Stable 包只读取 `pm list packages`、`pm path` 与批准的 `dumpsys package` 字段；本修复以同一 UTF-8 规范化口径计算的前后 SHA-256 均为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`，字段逐字节一致。Stable Git 分支 `feature/android-auth`，HEAD 与引用均为 `d84fcb673aad75e2dee31aeda13bf140eb653711`，工作区干净；没有对 Stable 包执行任何写操作。
+
+本独立修复只修改复核批准的实体、Category DAO、两项 schema 测试、version 1 JSON、本 evidence 与 `PROGRESS.md`。没有修改其他代码、Gradle、Manifest、资源、网络、认证、旧数据库、backend 或 Flyway；没有运行 Docker、PostgreSQL、Redis 或 SMTP；没有安装 Release，没有 push、merge、rebase、reset 或 amend。Task 12 未开始。

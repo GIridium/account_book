@@ -289,3 +289,17 @@
 - Stable：metadata 摘要前后均为 `f1b0bce08104e7cfea0a55b22d74978cd5313a3f5b6f07a7c70831ba7c17556d`；Git HEAD/引用保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
 - 完整证据：`docs/android-auth/evidence/task-11-per-user-room-schema.md`。
 - 范围：未修改旧持久化源码、认证、网络、backend、Flyway、Docker、PostgreSQL、Redis、SMTP、AI 或共享业务；未安装 Release，未 push、merge、rebase、reset 或 amend；Task 12 未开始。
+
+## 2026-08-12 — Task 11 Category 用户级目录独立复核修复
+
+- 修复基线：`3421972b5a669658f692c99d2a00b3a699f2d6d1`；独立提交消息 `fix: keep category catalog user scoped`，不 amend 原 Task 11。
+- 复核结论：Category 是当前已认证用户独立 SQLCipher Room 中的用户级目录，不属于 book；移除 Category 的 `bookKey`、Book 外键和冗余 `(code, bookKey)` 唯一索引，`code` 继续作为用户数据库内唯一主键。
+- 引用合同：Transaction、Budget、SyncOperation 的 `bookKey` 与 Book 外键不变，Category 外键改为单列 `categoryCode → categories.code` 且保持 `NO ACTION`；Budget `(bookKey, categoryCode)` 主键、Transaction 身份/金额、Outbox 字段及 Book shared reservations 均不变。
+- DAO/语义：CategoryDao 只提供按 code、完整目录和 active 目录查询，不按 book 查询、不物理清理 inactive、不暴露生产删除方法；instrumentation 用受控 raw SQL 分别证明 Transaction/Budget/Outbox 任一引用均阻止删除。
+- TDD：红灯定向 JVM 6 tests、3 failures，只指向复核问题；修复后定向 6/6、完整 JVM 36/36。
+- Schema：仍为 version 1、6 表，不新增 1→2 migration；identity hash `916fdd90fdf6306ed4e1581514c15919`，JSON SHA-256 `0a8c647da9eeb8bf6453766afebe68cafea94eb3cabbffdb97325d25aea5140b`，构建前后可重复。
+- 验收：Debug/Release/Test 构建成功；实际包身份与 label/target 不变。Task 11 schema instrumentation 1/1，完整 Cutover instrumentation 7/7；personal 与 synthetic shared book 的三类业务/Outbox 行可同时引用同一 Category code，但未实现共享业务、成员、权限、UI 或网络。
+- 安全启动：Cutover 冷启动 COLD、前台组件正确，维护页仍零数据库、零业务网络、零业务入口；目标 PID 21 行日志的数据库/网络/秘密/原始异常命中均为 0。
+- 哨兵：SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecars 0，任务前后零变化；其余测试 DB/sidecar/包装材料/临时文件/alias 归零。
+- Stable：metadata 同口径前后 SHA-256 均为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`；Git HEAD/引用均保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净，未对 Stable 包执行任何写操作。
+- 范围：只修改复核批准的 10 个文件；未修改 Gradle、Manifest、资源、网络、认证、旧数据库、backend 或 Flyway；未安装 Release，未操作 Docker/PostgreSQL/Redis/SMTP，未 push/merge/rebase/reset/amend；Task 12 未开始。

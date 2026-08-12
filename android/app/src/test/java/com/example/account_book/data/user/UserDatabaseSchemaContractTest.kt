@@ -48,12 +48,15 @@ class UserDatabaseSchemaContractTest {
         assertTrue(schema.contains("const val PERSONAL_BOOK_KEY = \"personal\""))
         assertTrue(schema.contains("const val SHARED_BOOK_KEY_PREFIX = \"shared:\""))
 
-        listOf("CategoryEntity", "TransactionEntity", "BudgetEntity", "SyncOperationEntity", "ConflictEntity").forEach { entity ->
+        listOf("TransactionEntity", "BudgetEntity", "SyncOperationEntity", "ConflictEntity").forEach { entity ->
             assertTrue("Business or outbox entity lacks bookKey: $entity", sources.getValue(entity).contains("val bookKey: String"))
         }
-        assertTrue(sources.getValue("CategoryEntity").contains("val code: String"))
-        assertTrue(sources.getValue("CategoryEntity").contains("val isActive: Boolean"))
-        assertTrue(sources.getValue("CategoryEntity").contains("val lastSeenInCatalogAt: Long"))
+        val category = sources.getValue("CategoryEntity")
+        assertTrue(category.contains("val code: String"))
+        assertTrue(category.contains("val isActive: Boolean"))
+        assertTrue(category.contains("val lastSeenInCatalogAt: Long"))
+        assertFalse("Category belongs to the user database, not a book", category.contains("val bookKey:"))
+        assertFalse("Category must not reference books", category.contains("BookEntity::class"))
 
         val transaction = sources.getValue("TransactionEntity")
         assertTrue(transaction.contains("val localId: UUID"))
@@ -102,7 +105,6 @@ class UserDatabaseSchemaContractTest {
     fun schemaUsesNonCascadingForeignKeysAndRequiredUniqueness() {
         val sources = APPROVED_ENTITIES.associateWith(::requiredEntitySource)
         val referencingSources = listOf(
-            sources.getValue("CategoryEntity"),
             sources.getValue("TransactionEntity"),
             sources.getValue("BudgetEntity"),
             sources.getValue("SyncOperationEntity"),
@@ -112,8 +114,56 @@ class UserDatabaseSchemaContractTest {
         assertTrue(referencingSources.contains("ForeignKey.NO_ACTION"))
         assertFalse(referencingSources.contains("ForeignKey.CASCADE"))
         assertTrue(sources.getValue("CategoryEntity").contains("@PrimaryKey"))
-        assertTrue(sources.getValue("CategoryEntity").contains("value = [\"code\", \"bookKey\"], unique = true"))
+        assertFalse(sources.getValue("CategoryEntity").contains("ForeignKey("))
+        assertFalse(sources.getValue("CategoryEntity").contains("Index("))
+        listOf("TransactionEntity", "BudgetEntity", "SyncOperationEntity").forEach { entity ->
+            val source = sources.getValue(entity)
+            assertTrue(
+                "$entity must reference the user-scoped category code with one column",
+                Regex(
+                    "entity = CategoryEntity::class,\\s*" +
+                        "parentColumns = \\[\\\"code\\\"],\\s*" +
+                        "childColumns = \\[\\\"categoryCode\\\"]",
+                ).containsMatchIn(source),
+            )
+            assertFalse(
+                "$entity must not scope Category by bookKey",
+                source.contains("parentColumns = [\"code\", \"bookKey\"]") ||
+                    source.contains("childColumns = [\"categoryCode\", \"bookKey\"]"),
+            )
+        }
         assertTrue(sources.getValue("SyncOperationEntity").contains("value = [\"sequence\"], unique = true"))
+    }
+
+    @Test
+    fun categoryDaoExposesOnlyTheUserDirectoryWithoutPhysicalCleanup() {
+        val dao = requiredProductionSource("data/user/dao/CategoryDao.kt")
+
+        assertTrue(dao.contains("suspend fun findByCode(code: String): CategoryEntity?"))
+        assertTrue(dao.contains("suspend fun findAll(): List<CategoryEntity>"))
+        assertTrue(dao.contains("suspend fun findActive(): List<CategoryEntity>"))
+        assertTrue(dao.contains("WHERE isActive = 1"))
+        assertFalse("Category DAO must not query a user directory by book", dao.contains("bookKey"))
+        assertFalse("Inactive categories are retained for history", dao.contains("DELETE FROM categories"))
+        assertFalse("Production DAO must not expose physical Category deletion", dao.contains("deleteByCode"))
+    }
+
+    @Test
+    fun sharedBookSupportRemainsSchemaOnly() {
+        val userDataSources = File(mainPackageRoot(), "data/user")
+            .walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .joinToString("\n") { it.readText() }
+
+        listOf(
+            "SharedMemberEntity",
+            "SharedPermission",
+            "SharedBookApi",
+            "SharedBookRepository",
+            "SharedBookScreen",
+        ).forEach { forbidden ->
+            assertFalse("Task 11 must reserve schema only, not implement $forbidden", userDataSources.contains(forbidden))
+        }
     }
 
     @Test
