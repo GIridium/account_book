@@ -2,6 +2,15 @@
 
 本文件适用于整个仓库。进入 `backend/` 工作时，还必须遵守 `backend/AGENTS.md`。
 
+## 源码语言规则
+
+- Android 与后端的手写生产源码、测试源码统一使用 Kotlin；后端技术栈为 Kotlin + Spring Boot。
+- 禁止在 `android/app/src` 和 `backend/src` 中新增或提交手写 `.java` 源文件。
+- Kotlin 代码可正常使用 `java.math.BigDecimal`、`java.util.UUID`、`java.time.*` 等 JVM 标准库；导入 `java.*` 不代表使用 Java 源码。
+- Gradle Kotlin DSL、SQL migration、YAML、XML、JSON 及其他资源文件不受 `.kt` 要求影响。
+- `build/` 或工具生成目录中的 Java 产物不属于手写源码，但不得提交到 Git。
+- 若实现确需新增手写 Java，Codex 必须停止并取得用户明确授权，不得自行引入或将 Kotlin 改写为 Java。
+
 - 修改前先阅读 `README.md`、`docs/architecture.md` 以及与改动相关的架构文档。
 - `android/` 与 `backend/` 是同一仓库中的两个子项目；不得恢复已废弃的 `frontend/` 目录。
 - 不得提交 `.idea/`、`.gradle/`、`build/`、`local.properties`、`.env` 等本地产物或环境文件。
