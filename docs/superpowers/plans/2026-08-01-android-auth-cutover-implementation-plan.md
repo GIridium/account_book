@@ -374,8 +374,8 @@ Set-Location -LiteralPath 'D:\project\AndroidProject\account_book_android_cutove
 ### 前置、目标与非目标
 
 - 精确前置：`git log -1 --format=%H -- docs/android-auth/evidence/task-12-user-database-manager.md`；依赖 Task 05～06、08、10、12 及已验证后端契约。
-- 目标：建立职责隔离的 `AuthApi`、`BusinessApi`、`RefreshApi`，严格 origin/redirect/Authorization 边界和精确 DTO/错误/金额 wire 转换。
-- 非目标：不触发启动网络、不绑定认证状态机、不实现 refresh recovery、不开放业务 UI、不调用真实服务、不修改后端。
+- 目标：建立职责隔离的 public-auth、authorized、refresh 三个独立 OkHttp client，以及 `PublicAuthApi`、`ProtectedAuthApi`、`BusinessApi`、`RefreshApi` 的严格 origin/redirect/Authorization 边界和精确 DTO/错误/金额 wire 转换。
+- 非目标：不实现 refresh single-flight、`Authenticator`、认证状态机、启动联网、真实服务调用、业务 UI、Token 持久化或后端修改。
 
 ### 精确文件范围
 
@@ -396,12 +396,37 @@ Set-Location -LiteralPath 'D:\project\AndroidProject\account_book_android_cutove
   - `docs/android-auth/evidence/task-13-controlled-api-clients.md`
 - 已有更新：`docs/android-auth/PROGRESS.md`
 - 计划删除：无；旧 `ApiService`/`RetrofitClient`/`NetworkTransaction` 仅为不可达旧 UI 编译遗留，Task 18 统一删除，禁止桥接或双发。
+- 为保持上述精确文件范围，`PublicAuthApi` 与 `ProtectedAuthApi` 同时定义在计划中的 `AuthApi.kt`，不得为拆分接口新增第四个 API 文件。
+
+### 认证端点、client 与真实响应契约
+
+11 个认证端点按以下边界固定；方法、路径、状态码和响应体以当前后端 `AuthController`、`SecurityConfig`、`AuthRequests` 与 `AuthResponses` 的可验证契约为准，不猜测字段：
+
+| 边界 | Retrofit API | 方法与路径 | 成功状态与响应体 |
+| --- | --- | --- | --- |
+| 公开 Auth；绝不添加 Bearer | `PublicAuthApi` | `POST /api/auth/register` | `201` + `UserResponse` |
+| 公开 Auth；绝不添加 Bearer | `PublicAuthApi` | `POST /api/auth/verify-email` | `200` + `AuthTokenResponse` |
+| 公开 Auth；绝不添加 Bearer | `PublicAuthApi` | `POST /api/auth/resend-verification` | `202` + `GenericAcceptedResponse` |
+| 公开 Auth；绝不添加 Bearer | `PublicAuthApi` | `POST /api/auth/login` | `200` + `AuthTokenResponse` |
+| 公开 Auth；绝不添加 Bearer | `PublicAuthApi` | `POST /api/auth/forgot-password` | `202` + `GenericAcceptedResponse` |
+| 公开 Auth；绝不添加 Bearer | `PublicAuthApi` | `POST /api/auth/reset-password` | `204`，无响应体 |
+| 受保护 Auth；只走 authorized client | `ProtectedAuthApi` | `GET /api/auth/me` | `200` + `UserResponse` |
+| 受保护 Auth；只走 authorized client | `ProtectedAuthApi` | `POST /api/auth/logout` | `204`，无响应体 |
+| 受保护 Auth；只走 authorized client | `ProtectedAuthApi` | `POST /api/auth/logout-all` | `204`，无响应体 |
+| 受保护 Auth；只走 authorized client | `ProtectedAuthApi` | `POST /api/auth/change-password` | `200` + `AuthTokenResponse` |
+| 独立 Refresh；绝不添加 Bearer | `RefreshApi` | `POST /api/auth/refresh` | `200` + `AuthTokenResponse` |
+
+- public-auth client 只承载 `PublicAuthApi`；authorized client 同时承载 `ProtectedAuthApi` 与 `BusinessApi`；refresh client 只承载 `RefreshApi`。三个 client 必须是独立 OkHttp Client，不共享会改变上述职责的认证拦截器。
+- refresh client 不安装 `Authenticator`，refresh 请求不进入普通自动重试链；Task 14 才实现 refresh single-flight 和认证恢复。
 
 ### 红灯与最小实现
 
-- MockWebServer 红灯固定 11 个真实认证端点及 DTO；Business 固定 `/api/transactions`、`/api/budgets`、`GET /api/categories`，Category 只消费 `code/name/type/icon`，不得伪造 owner/userId/isSystem。
-- 三个独立 OkHttp client。Refresh client 无 authenticator；Auth/Refresh 不加 Bearer；只有 Business client 在 exact scheme+host+effective port 匹配时注入内存 Access Token。
-- Release 只允许批准 HTTPS；Debug 仅允许既有 `10.0.2.2:8080`、`localhost:8080`、`127.0.0.1:8080`、`[::1]:8080`，不扩展 LAN/wildcard。跨 host、scheme downgrade、effective port 变化和不可信 redirect 均不得携带 Authorization。
+- MockWebServer 红灯固定上表 11 个真实认证端点、状态码、响应体及 DTO；Business 固定 `/api/transactions`、`/api/budgets`、`GET /api/categories`，Category 只消费 `code/name/type/icon`，不得伪造 owner/userId/isSystem。
+- public-auth 和 refresh client 绝不添加 Bearer；authorized client 只从进程内 Access Token 来源构造 Bearer。任何 client 发现调用方预置 `Authorization` 都必须在发网前拒绝，而不是原样发送、覆盖后发送或静默移除后继续。
+- authorized client 的 `ProtectedAuthApi` 和 `BusinessApi` 请求只有在实际请求 URL 的 scheme、host、effective port 与明确批准 origin 完全相等时才能附加 Authorization；任一维度不匹配都在发网前安全失败。接口不得暴露任意 `@Url` 或手工 Authorization Header 参数，不允许调用方绕过 origin 检查；没有进程内 Access Token 时，受保护 Auth 和 Business 请求都必须在发网前安全失败。
+- 三个 client 均设置 `followRedirects(false)` 和 `followSslRedirects(false)`；所有 3xx 都作为受控非成功响应处理。Token 安全不得依赖 OkHttp 默认的跨主机 Header 移除行为，也不得跟随跨 host、跨 scheme 或 effective port 变化的 redirect。
+- Release 的“任意 HTTPS”不等于“已批准 origin”；必须由明确配置的 HTTPS allowlist 按 scheme、host、effective port 精确批准。本计划当前没有已批准的最终生产域名，因此 Release 必须 fail closed，不得发明域名或配置可能被误用于生产的占位地址；自动测试只能使用测试作用域的 `.invalid` HTTPS origin。
+- Debug HTTP 仍只允许既有 `http://10.0.2.2:8080/`、`http://localhost:8080/`、`http://127.0.0.1:8080/`、`http://[::1]:8080/` 四个精确 loopback origin，不扩展到 LAN、wildcard、其他端口或任意 HTTP。
 - 金额 wire 只用 BigDecimal/规范十进制字符串/严格 adapter；Long 分值与两位十进制确定性往返，禁止 Float/Double。错误解析固定 `ApiErrorResponse` 形状及 400/401/403/404/409/429/5xx 分类，未知/截断 body 安全失败。
 
 ### 命令、正常/测试路径与验收
