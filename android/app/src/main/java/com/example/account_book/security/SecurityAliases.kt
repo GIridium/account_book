@@ -81,4 +81,10 @@ internal object SecurityAliases {
             aad = "account-book/test/${purpose.name.lowercase()}/v1".toByteArray(Charsets.US_ASCII),
         )
     }
+
+    fun requireDatabaseKeyPurpose(spec: SecurityMaterialSpec) {
+        if (spec.purpose != EncryptionPurpose.DATABASE_KEY) {
+            throw SecurityStorageException(SecurityStorageError.PURPOSE_MISMATCH)
+        }
+    }
 }

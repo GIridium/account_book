@@ -303,3 +303,18 @@
 - 哨兵：SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecars 0，任务前后零变化；其余测试 DB/sidecar/包装材料/临时文件/alias 归零。
 - Stable：metadata 同口径前后 SHA-256 均为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`；Git HEAD/引用均保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净，未对 Stable 包执行任何写操作。
 - 范围：只修改复核批准的 10 个文件；未修改 Gradle、Manifest、资源、网络、认证、旧数据库、backend 或 Flyway；未安装 Release，未操作 Docker/PostgreSQL/Redis/SMTP，未 push/merge/rebase/reset/amend；Task 12 未开始。
+
+## 2026-08-12 — Task 12 单活用户数据库管理与旧运行时入口退役
+
+- 开始 HEAD：`00c1aa915caddd6d6a16c7f76418cfd2c7b24f27`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Task 11 evidence 最新提交等于 HEAD。
+- 文件与密钥：规范小写 UUID 经安装 identity 作为 HMAC key 安全派生 opaque 文件名；每用户独立 `SecureRandom` 32-byte `ByteArray` SQLCipher key 与版本化 owner/purpose-bound 包装记录。原始 userId/邮箱/用户名不进入路径、alias 或日志，无裸 hash 或 String passphrase。
+- 单活生命周期：Mutex 串行 open/close/switch/destroy；同用户重入复用 handle；A→B 固定撤销 A、关库、清零 factory passphrase、清引用后才开 B。B 失败保持空状态；40 并发切换最大 active session 为 1，stale handle/DAO fail closed。
+- 初始化与退役：首次成功开库幂等只种一个 `personal` / `PERSONAL` / `CNY` / `LOCAL_ONLY` Book，不种 shared/sample/default Category。删除旧 `AppDatabase` builder、`MIGRATION_1_2` 和 destructive fallback；`LegacyDatabaseDetector` 只报告 `account_book_db` 主文件存在性。
+- TDD：红灯在计划生产类型不存在时按预期编译失败；最终定向 JVM 10/10、完整 JVM 46/46。Debug、Release、test APK 构建全部成功；schema version 1、identity hash `916fdd90fdf6306ed4e1581514c15919` 与 JSON SHA-256 `0a8c647da9eeb8bf6453766afebe68cafea94eb3cabbffdb97325d25aea5140b` 不变。
+- 设备：`emulator-5554` 为 `device`，`sdk_gphone64_x86_64`，API 35、ABI x86_64。Debug/test 实际身份分别为 `com.example.account_book.cutover` 与 `com.example.account_book.cutover.test`，test target 为 Cutover；Release 保持 `com.example.account_book`。只安装 Debug 和 test，test 明确使用 `-r -t`，Release 未安装。
+- 设备验收：Task 12 定向 instrumentation 4/4；最终完整 Cutover instrumentation 连续两轮 11/11。真实 SQLCipher/Keystore 证明 encrypted header、重开持久、personal 不重复、A→B 单活、key/包装独立，以及错误 alias/AAD、缺失/损坏包装、owner/purpose mismatch、错误 key、损坏 DB 全部 fail closed 并保留输入 SHA。
+- 安全启动：最终 Cutover 冷启动为 COLD、前台组件精确；维护页仍零数据库打开、零认证/业务网络、零业务入口。目标 PID 23 行 Logcat 的数据库、网络、秘密、原始异常与业务模式命中均为 0。
+- 哨兵与清理：SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、WAL/SHM/journal 0/0/0，任务前后零变化；除哨兵外，测试 DB、sidecar、包装记录、临时文件、test alias 与 Task 12 no-backup 目录全部归零。
+- Stable：只读 metadata 同口径前后 SHA-256 均为 `41d1612e350d7bd9f5a5fbb6283003e21dab5f79647fa49c5c2adae0566f622f`；Git 分支 `feature/android-auth`，HEAD/引用均保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净，未启动或写入 Stable 包。
+- 完整证据：`docs/android-auth/evidence/task-12-user-database-manager.md`。
+- 范围：未修改 Gradle、Manifest、资源、MainActivity、UserDatabase schema、认证、网络、backend 或 Flyway；未操作 Docker/PostgreSQL/Redis/SMTP，未 push/merge/rebase/reset/amend；Task 13 未开始。

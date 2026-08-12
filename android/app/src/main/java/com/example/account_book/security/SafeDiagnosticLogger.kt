@@ -13,6 +13,8 @@ internal enum class DiagnosticCategory {
     SQLCIPHER_WRONG_KEY,
     SQLCIPHER_CORRUPT_CIPHERTEXT,
     SQLCIPHER_OPEN_FAILED,
+    USER_DATABASE_OPEN_FAILED,
+    USER_DATABASE_CLOSE_FAILED,
 }
 
 internal fun interface DiagnosticEventSink {
