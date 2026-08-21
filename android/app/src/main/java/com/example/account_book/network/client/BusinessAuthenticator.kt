@@ -98,16 +98,17 @@ internal class BusinessAuthenticator(
                 return@use requireReauthentication(failedTag)
             }
             try {
-                val oldRefresh = decodeUtf8(oldRefreshBytes) ?: return@use requireReauthentication(failedTag)
+                val oldRefresh = decodeUtf8(oldRefreshBytes)
+                    ?: return@use requireReauthentication(failedTag, oldRefreshBytes)
                 try {
                     validateRawSecret(oldRefresh)
                 } catch (_: Exception) {
-                    return@use requireReauthentication(failedTag)
+                    return@use requireReauthentication(failedTag, oldRefreshBytes)
                 }
                 val response = try {
                     refreshApi.refresh(RefreshRequestDto(oldRefresh))
                 } catch (_: Exception) {
-                    return@use requireReauthentication(failedTag)
+                    return@use requireReauthentication(failedTag, oldRefreshBytes)
                 }
                 if (response.code() == RATE_LIMITED) {
                     response.errorBody()?.close()
@@ -116,10 +117,10 @@ internal class BusinessAuthenticator(
                 }
                 if (response.code() != OK) {
                     response.errorBody()?.close()
-                    return@use requireReauthentication(failedTag)
+                    return@use requireReauthentication(failedTag, oldRefreshBytes)
                 }
                 val validated = validateSuccess(response.body(), failedTag.canonicalUserId, oldRefreshBytes)
-                    ?: return@use requireReauthentication(failedTag)
+                    ?: return@use requireReauthentication(failedTag, oldRefreshBytes)
                 val newRefreshBytes = validated.refreshToken.toByteArray(Charsets.UTF_8)
                 try {
                     val rotated = try {
@@ -129,15 +130,19 @@ internal class BusinessAuthenticator(
                             newRefreshToken = newRefreshBytes,
                         )
                     } catch (_: Exception) {
-                        false
+                        return@use requireReauthentication(
+                            failedTag = failedTag,
+                            expectedRefreshToken = newRefreshBytes,
+                            alternateExpectedRefreshToken = oldRefreshBytes,
+                        )
                     }
-                    if (!rotated) return@use requireReauthentication(failedTag)
+                    if (!rotated) return@use requireReauthentication(failedTag, oldRefreshBytes)
+                    val snapshot = tokenCoordinator.publishRefresh(failedTag, validated.accessSession)
+                        ?: return@use requireReauthentication(failedTag, newRefreshBytes)
+                    RefreshRecovered(snapshot)
                 } finally {
                     newRefreshBytes.fill(0)
                 }
-                val snapshot = tokenCoordinator.publishRefresh(failedTag, validated.accessSession)
-                    ?: return@use requireReauthentication(failedTag)
-                RefreshRecovered(snapshot)
             } finally {
                 oldRefreshBytes.fill(0)
             }
@@ -183,11 +188,27 @@ internal class BusinessAuthenticator(
         }
     }
 
-    private fun requireReauthentication(failedTag: RequestAuthenticationTag): ReauthenticationRequired {
+    private fun requireReauthentication(
+        failedTag: RequestAuthenticationTag,
+        expectedRefreshToken: ByteArray? = null,
+        alternateExpectedRefreshToken: ByteArray? = null,
+    ): ReauthenticationRequired {
         tokenCoordinator.clearIfCurrent(failedTag)
-        try {
-            credentialStore.invalidateIfOwnedBy(failedTag.canonicalUserId)
-        } catch (_: Exception) {
+        if (expectedRefreshToken != null) {
+            val invalidated = try {
+                credentialStore.invalidateIfMatches(failedTag.canonicalUserId, expectedRefreshToken)
+            } catch (_: Exception) {
+                false
+            }
+            if (!invalidated && alternateExpectedRefreshToken != null) {
+                try {
+                    credentialStore.invalidateIfMatches(
+                        failedTag.canonicalUserId,
+                        alternateExpectedRefreshToken,
+                    )
+                } catch (_: Exception) {
+                }
+            }
         }
         return ReauthenticationRequired
     }

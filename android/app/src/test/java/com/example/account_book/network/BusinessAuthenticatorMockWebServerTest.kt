@@ -169,6 +169,44 @@ class BusinessAuthenticatorMockWebServerTest {
     }
 
     @Test
+    fun sameUserNewCredentialWrittenBeforeOldFailureCleanupIsPreserved() {
+        val fixture = fixture(USER_A, ACCESS_A, REFRESH_A)
+        fixture.store.beforeConditionalInvalidation = {
+            fixture.coordinator.replaceSession(session(USER_A, ACCESS_A_NEW, SESSION_A_NEW))
+            fixture.store.seed(USER_A, REFRESH_A_LATEST)
+        }
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        fixture.clients.authorizedClient.newCall(request("probe")).execute().use { response ->
+            assertEquals(401, response.code)
+        }
+
+        assertTrue(fixture.store.tokenMatches(USER_A, REFRESH_A_LATEST))
+        assertTrue(accessTokenMatches(fixture.coordinator, ACCESS_A_NEW))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun sameUserNewCredentialWrittenAfterRotateBeforeSessionPublicationIsPreserved() {
+        val fixture = fixture(USER_A, ACCESS_A, REFRESH_A)
+        fixture.store.afterSuccessfulRotate = {
+            fixture.coordinator.replaceSession(session(USER_A, ACCESS_A_LATEST, SESSION_A_LATEST))
+            fixture.store.seed(USER_A, REFRESH_A_LATEST)
+        }
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(json(200, success(USER_A, ACCESS_A_NEW, REFRESH_A_NEW, SESSION_A_NEW)))
+
+        fixture.clients.authorizedClient.newCall(request("probe")).execute().use { response ->
+            assertEquals(401, response.code)
+        }
+
+        assertTrue(fixture.store.tokenMatches(USER_A, REFRESH_A_LATEST))
+        assertTrue(accessTokenMatches(fixture.coordinator, ACCESS_A_LATEST))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
     fun advancedGenerationReplaysWithCurrentTokenWithoutAnotherRefresh() {
         val fixture = fixture(USER_A, ACCESS_A, REFRESH_A)
         val oldRequestArrived = CountDownLatch(1)
@@ -345,6 +383,18 @@ class BusinessAuthenticatorMockWebServerTest {
         refreshTokenExpiresInSeconds = 2_592_000,
     )
 
+    private fun accessTokenMatches(coordinator: TokenCoordinator, expectedToken: String): Boolean {
+        val snapshot = coordinator.authorizationSnapshot() ?: return false
+        val actualBytes = snapshot.accessToken().toByteArray()
+        val expectedBytes = expectedToken.toByteArray()
+        return try {
+            MessageDigest.isEqual(actualBytes, expectedBytes)
+        } finally {
+            actualBytes.fill(0)
+            expectedBytes.fill(0)
+        }
+    }
+
     private fun request(path: String): Request = Request.Builder().url(BASE_ORIGIN + path).build()
 
     private fun callback(completed: CountDownLatch, receiveStatus: (Int) -> Unit): Callback = object : Callback {
@@ -385,11 +435,14 @@ class BusinessAuthenticatorMockWebServerTest {
         const val SESSION_A = "00000000-0000-4000-8000-000000000163"
         const val SESSION_A_NEW = "00000000-0000-4000-8000-000000000164"
         const val SESSION_B = "00000000-0000-4000-8000-000000000165"
+        const val SESSION_A_LATEST = "00000000-0000-4000-8000-000000000166"
         const val ACCESS_A = "task14-network-access-a"
         const val ACCESS_A_NEW = "task14-network-access-a-new"
+        const val ACCESS_A_LATEST = "task14-network-access-a-latest"
         const val ACCESS_B = "task14-network-access-b"
         const val REFRESH_A = "task14-network-refresh-a"
         const val REFRESH_A_NEW = "task14-network-refresh-a-new"
+        const val REFRESH_A_LATEST = "task14-network-refresh-a-latest"
         const val REFRESH_B = "task14-network-refresh-b"
     }
 }
@@ -398,6 +451,8 @@ private class FakeRefreshCredentialStore : RefreshCredentialStore {
     private var owner: String? = null
     private var token: ByteArray? = null
     var rotateFailure: Exception? = null
+    var afterSuccessfulRotate: (() -> Unit)? = null
+    var beforeConditionalInvalidation: (() -> Unit)? = null
 
     @Synchronized
     fun seed(userId: String, refreshToken: String) {
@@ -409,6 +464,17 @@ private class FakeRefreshCredentialStore : RefreshCredentialStore {
     @Synchronized
     fun tokenString(expectedUserId: String): String? =
         if (owner == expectedUserId) token?.toString(Charsets.UTF_8) else null
+
+    @Synchronized
+    fun tokenMatches(expectedUserId: String, expectedToken: String): Boolean {
+        val current = token ?: return false
+        val expectedBytes = expectedToken.toByteArray()
+        return try {
+            owner == expectedUserId && MessageDigest.isEqual(current, expectedBytes)
+        } finally {
+            expectedBytes.fill(0)
+        }
+    }
 
     @Synchronized
     override fun read(expectedUserId: String): RefreshCredential? =
@@ -425,12 +491,18 @@ private class FakeRefreshCredentialStore : RefreshCredentialStore {
         if (owner != expectedUserId || !MessageDigest.isEqual(current, expectedRefreshToken)) return false
         current.fill(0)
         token = newRefreshToken.copyOf()
+        afterSuccessfulRotate?.invoke()
         return true
     }
 
     @Synchronized
-    override fun invalidateIfOwnedBy(expectedUserId: String): Boolean {
-        if (owner != expectedUserId) return false
+    override fun invalidateIfMatches(expectedUserId: String, expectedRefreshToken: ByteArray): Boolean {
+        beforeConditionalInvalidation?.also {
+            beforeConditionalInvalidation = null
+            it.invoke()
+        }
+        val current = token ?: return false
+        if (owner != expectedUserId || !MessageDigest.isEqual(current, expectedRefreshToken)) return false
         token?.fill(0)
         token = null
         owner = null

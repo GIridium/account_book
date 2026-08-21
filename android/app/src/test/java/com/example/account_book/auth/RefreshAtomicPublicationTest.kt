@@ -96,15 +96,25 @@ class RefreshAtomicPublicationTest {
     }
 
     @Test
-    fun ownerScopedInvalidationNeverDeletesAnotherUsersCredential() {
+    fun conditionalInvalidationPreservesNewerSameUserAndOtherUserCredentials() {
+        val store = credentialStore()
+        store.save(USER_A, REFRESH_A_NEW.toByteArray())
+
+        assertFalse(store.invalidateIfMatches(USER_A, REFRESH_A.toByteArray()))
+        assertTrue(storedCredentialMatches(store, USER_A, REFRESH_A_NEW))
+
+        store.save(USER_B, REFRESH_B.toByteArray())
+        assertFalse(store.invalidateIfMatches(USER_A, REFRESH_B.toByteArray()))
+        assertTrue(storedCredentialMatches(store, USER_B, REFRESH_B))
+    }
+
+    @Test
+    fun conditionalInvalidationDeletesOnlyAnExactOwnerAndTokenMatch() {
         val store = credentialStore()
         store.save(USER_B, REFRESH_B.toByteArray())
 
-        assertFalse(store.invalidateIfOwnedBy(USER_A))
-        store.read(USER_B)!!.use { credential ->
-            assertArrayEquals(REFRESH_B.toByteArray(), credential.refreshTokenCopy())
-        }
-        assertTrue(store.invalidateIfOwnedBy(USER_B))
+        assertFalse(store.invalidateIfMatches(USER_B, WRONG_REFRESH.toByteArray()))
+        assertTrue(store.invalidateIfMatches(USER_B, REFRESH_B.toByteArray()))
         assertNull(store.read(USER_B))
     }
 
@@ -134,6 +144,20 @@ class RefreshAtomicPublicationTest {
             crypto = KeystoreAesGcm(InMemoryAesKeyProvider()),
             spec = SecurityAliases.testSpec(EncryptionPurpose.REFRESH_CREDENTIAL, "task14_atomic"),
         )
+    }
+
+    private fun storedCredentialMatches(store: CredentialStore, userId: String, expectedToken: String): Boolean {
+        val expectedBytes = expectedToken.toByteArray()
+        val actualBytes = store.read(userId)?.use { it.refreshTokenCopy() } ?: run {
+            expectedBytes.fill(0)
+            return false
+        }
+        return try {
+            java.security.MessageDigest.isEqual(actualBytes, expectedBytes)
+        } finally {
+            actualBytes.fill(0)
+            expectedBytes.fill(0)
+        }
     }
 
     private fun session(userId: String, accessToken: String): AccessSession = AccessSession.create(

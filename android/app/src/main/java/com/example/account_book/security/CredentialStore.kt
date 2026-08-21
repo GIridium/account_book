@@ -46,7 +46,9 @@ internal interface RefreshCredentialStore {
         newRefreshToken: ByteArray,
     ): Boolean
 
-    fun invalidateIfOwnedBy(expectedUserId: String): Boolean
+    fun invalidateIfMatches(expectedUserId: String, expectedRefreshToken: ByteArray): Boolean = false
+
+    fun invalidateIfOwnedBy(expectedUserId: String): Boolean = false
 }
 
 internal class CredentialStore(
@@ -99,11 +101,13 @@ internal class CredentialStore(
     }
 
     @Synchronized
-    override fun invalidateIfOwnedBy(expectedUserId: String): Boolean {
+    override fun invalidateIfMatches(expectedUserId: String, expectedRefreshToken: ByteArray): Boolean {
         validateUserId(expectedUserId)
+        validateTokenBytes(expectedRefreshToken)
         val credential = readRecord() ?: return false
         return try {
             if (credential.userId != expectedUserId) return false
+            if (!MessageDigest.isEqual(credential.token, expectedRefreshToken)) return false
             files.delete(StoreFile.REFRESH_CREDENTIAL)
             true
         } finally {

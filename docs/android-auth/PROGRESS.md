@@ -344,3 +344,13 @@
 - 安全启动：Cutover 冷启动前台组件精确，维护页 0 clickable/0 业务入口；instrumentation 证明零数据库打开、零 refresh/业务网络，最终目标进程 26 行日志禁止模式命中 0。新认证恢复组件未接入正常入口。
 - 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecar 0/0/0 前后零变化；其余测试资源归零。Stable metadata 前后 SHA-256 均为 `f1b0bce08104e7cfea0a55b22d74978cd5313a3f5b6f07a7c70831ba7c17556d`，Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
 - 完整证据：`docs/android-auth/evidence/task-14-refresh-recovery.md`。未修改 Gradle、Manifest、资源、MainActivity、Room schema、后端或计划文档；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 15 未开始。
+
+## 2026-08-21 — Task 14 同用户新凭据并发保护修复
+
+- 修复基线：`31f6995cecc6a07e083402f22a05702951aae938`；只修复 Task 14 失败清理在同用户重新登录时可能删除较新 Refresh Token 的竞态。
+- 条件清理：生产恢复路径只在 canonical owner 与本失败流程持有的 expected Refresh Token 同时匹配时删除，Token 使用常量时间比较；未安全读取具体 Token 时不删除，429 保留匹配凭据。
+- 发布竞态：轮换成功而 AccessSession 发布失败时只条件删除该流程刚写入的新 Token；同用户或其他用户后来写入的 Token 均保留。compare-and-rotate 不确定时只尝试本流程新/旧 Token，不执行 owner-only 删除。
+- 确定性证明：同用户新 Token 在旧失败清理前写入、在轮换后/AccessSession 发布前写入的两种场景均保留；owner + Token 精确匹配时旧凭据删除。A→B、429、每请求最多一次 replay 与 50 并发 single-flight 回归通过；50 并发独立 20/20 轮全绿。
+- 验收：Task 14 定向 17/17、完整 JVM 86/86；Debug/Release/test 构建成功；`emulator-5554` 完整 Cutover instrumentation 11/11。维护入口前台精确、0 clickable/0 业务入口、零数据库/零业务网络、禁止日志模式命中 0。
+- 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecar 0/0/0 不变，其他数据库测试资源为 0；Stable metadata 前后 SHA-256 均为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`，Stable Git HEAD/ref/status 不变。
+- 范围：两个生产 Kotlin、两个 JVM 测试、Task 14 evidence 与 `PROGRESS.md`；未修改设计/实施计划、Gradle、Manifest、资源、Room schema、后端或外部服务；Task 15 未开始。
