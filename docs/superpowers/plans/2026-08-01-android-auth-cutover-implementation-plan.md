@@ -450,14 +450,18 @@ Set-Location -LiteralPath 'D:\project\AndroidProject\account_book_android_cutove
 ### 前置、目标与非目标
 
 - 精确前置：`git log -1 --format=%H -- docs/android-auth/evidence/task-13-controlled-api-clients.md`；依赖 Task 09、13。
-- 目标：并发业务 401 合并为一次 refresh，每请求最多重放一次，新 Refresh Token 原子持久化成功后才发布内存 Access/user，并定义安全 reauthentication 结果。
-- 非目标：不创建 UI 状态机、不启动自动 refresh、不开放业务入口、不把认证请求写入 Outbox。
+- 目标：把 authorized 初始请求使用的认证身份与 access generation 原子绑定到请求；并发业务 401 只在同一 canonical userId/generation 内合并为一次 refresh，每请求最多重放一次。新 Refresh Token 原子持久化成功且身份/generation 复核通过后，才一次发布内存 AccessSession，并定义安全 reauthentication 与受控临时失败结果。
+- 非目标：不创建 UI 或认证状态页面，不打开 `UserDatabaseManager`，不创建 `AppContainer`，不实现 Task 15 状态机，不启动自动联网，不开放业务入口，不执行业务 CRUD/Outbox/Push/Pull，不修改后端，不持久化 Access Token。
 
 ### 精确文件范围
 
 - 已有修改：
   - `android/app/src/main/java/com/example/account_book/security/CredentialStore.kt`
   - `android/app/src/main/java/com/example/account_book/network/client/ApiClientFactory.kt`
+  - `android/app/src/main/java/com/example/account_book/network/client/ApprovedOriginInterceptor.kt`
+  - `android/app/src/test/java/com/example/account_book/network/ApiSeparationTest.kt`
+  - `android/app/src/test/java/com/example/account_book/network/ApprovedOriginInterceptorTest.kt`
+  - `android/app/src/test/java/com/example/account_book/network/BusinessContractMockWebServerTest.kt`
 - 计划新增：
   - `android/app/src/main/java/com/example/account_book/auth/AccessSession.kt`
   - `android/app/src/main/java/com/example/account_book/auth/TokenCoordinator.kt`
@@ -470,13 +474,86 @@ Set-Location -LiteralPath 'D:\project\AndroidProject\account_book_android_cutove
   - `docs/android-auth/evidence/task-14-refresh-recovery.md`
 - 已有更新：`docs/android-auth/PROGRESS.md`
 - 计划删除：无。
+- `ApprovedOriginInterceptor.kt` 的范围扩展用于把一次原子认证快照同时绑定到 Authorization 和请求 tag。三个既有 Task 13 测试文件只允许适配 session-bound provider/API 并加强断言，不得删除、跳过、改名规避或弱化原三客户端、origin、redirect、金额与错误解析安全语义。
 
-### 红灯与最小实现
+### 请求认证快照与内部 tag
 
-- 先写 50 并发 401 红灯：只有一个 `/api/auth/refresh`，所有等待者共享结果，每个原业务请求最多 replay 一次；refresh 401 不递归。
-- 使用 Mutex+共享 Deferred/等价结构，区分 leader/waiter；请求 tag 防止二次 replay。只有收到完整成功响应、userId 与旧 credential owner 一致、`CredentialStore` 原子写成功后，才一次发布新 Access/user。
-- 后端严格轮换意味着响应丢失、落盘结果未知、保存失败、返回 userId 不符或 `AUTH_REAUTHENTICATION_REQUIRED` 都必须清空可用 Access、销毁不匹配状态并要求重新登录；不得回退/复用旧 Refresh Token。
-- Access Token 永不持久化。日志不得包含请求 header/body、Token、用户标识或 Throwable。
+- 每个 authorized 初始请求必须从 `TokenCoordinator` 原子取得一份不可变认证快照，至少包含 canonical userId、access generation 和 Access Token。同一份快照同时用于构造 Authorization Header 与写入请求内部 tag；禁止分别读取 userId、generation 和 Token，避免混合身份竞态。
+- 请求 tag 使用自定义不可变 Kotlin 类型，内部只保存 canonical userId、generation 和 replay 次数。canonical userId 仅用于请求身份绑定；tag 不得保存 Access Token、Refresh Token、sessionId、数据库密钥或其他凭据。
+- tag 只存在于内存请求生命周期，不持久化、不序列化、不发送到服务器。不得使用会自动泄漏字段的默认 data class `toString()`；必须提供固定脱敏 `toString()`，确保 canonical userId、Token 和其他凭据不进入字符串表示。
+- tag、内部 userId 和 generation 不得进入日志、异常、诊断信息。测试必须证明 `tag.toString()`、日志和异常均不泄漏内部字段。
+
+### AccessSession 与 generation
+
+- `AccessSession` 只存在内存，至少记录 canonical userId、Access Token、access generation、sessionId 和服务端返回的必要过期信息；Access Token 永不持久化。
+- 每次成功发布新 Access Token 时 generation 必须单调前进。身份切换不得继承旧用户 generation/tag；清除认证状态后不得再取得 Access Token。
+- 不宣称 JVM `String` 可物理清零，但必须及时撤销所有应用可访问引用。不得让 Token 出现在 data class 默认 `toString()`、日志、异常、诊断信息或请求 tag 中；如使用 data class，必须覆盖安全字符串表示，或把秘密放入不参与输出的封装。
+
+### CredentialStore 原子身份保护
+
+- 在 `CredentialStore.kt` 内增加最小内部抽象，供生产实现与 JVM Fake 共用，不新增计划外文件。
+- 读取 credential 时必须严格解析并验证 canonical owner；owner 已知时执行 owner 比较。
+- compare-and-rotate 只有在当前 credential owner 与预期 canonical userId 相同，且当前旧 Refresh Token 与调用方提供的旧 Token 常量时间相等时，才允许写入新 Refresh Token。owner 或 Token 任一不匹配均不得写入。
+- owner-scoped invalidation 只清除仍属于预期用户的 credential；若当前 credential 已切换为另一用户，不得清除、覆盖或损坏新用户 credential。
+- 以上语义必须防止 A 的延迟 refresh 覆盖 B 的 credential，以及 A 的失败清理误删 B 的 credential。并发登录、退出或身份切换不得造成跨用户凭据污染。
+- `RefreshCredential` 持有的 `ByteArray` 必须有明确销毁/清零生命周期；所有 defensive copy 使用后必须清零。Token 比较不得使用普通早退字符串比较。
+
+### 401、A→B 与 replay 决策
+
+- `BusinessAuthenticator` 收到 401 时，必须比较失败请求 tag 的 userId/generation 与 `TokenCoordinator` 当前不可变认证快照：
+  1. 当前 userId 已变化：返回 `null`，不 refresh、不 replay；绝不能把 A 的 URL、query、body 或业务操作携带 B Token 重放。
+  2. userId 相同但当前 generation 已前进：说明另一请求已成功刷新；使用当前新 Token 最多 replay 一次，不再次调用 refresh。
+  3. userId 和 generation 均未变化：才允许加入该 identity/generation 对应的 single-flight refresh。
+  4. 请求 tag 已标记 replay 一次：后续任何 401 均返回 `null`，不再次 refresh，不继续 replay。
+- Authenticator 构造 follow-up 前必须自行重新检查 exact approved origin；不得假设 application interceptor 会在 OkHttp follow-up 上再次运行。
+- A 请求延迟返回 401、期间切换到 B 时，A 请求必须零 refresh、零 replay，且 B Token 不得出现在 A 请求、日志或异常中。
+
+### Refresh 成功发布顺序与不可信响应
+
+- 成功路径固定为：
+  1. 读取当前 credential 的 canonical owner 与旧 Refresh Token。
+  2. 通过唯一独立 `RefreshApi` 发起一次 refresh。
+  3. 完整读取并解析 200 响应。
+  4. 显式校验：`tokenType` 精确为 `Bearer`；`user.id` 为 canonical UUID 且等于旧 credential owner；`accountStatus` 精确为 `ACTIVE`；Access/Refresh Token 非空、长度受限且不含空白或控制字符；新旧 Refresh Token 不相同；expiry 为正值；sessionId 合法。
+  5. 通过 compare-and-rotate 原子保存新 Refresh Token。
+  6. 再次确认当前身份/generation 未被另一用户或更新的会话替换。
+  7. 只有前述步骤全部成功，才一次发布新的内存 `AccessSession`。
+  8. `AccessSession` 发布完成后，才允许等待中的业务请求 replay。
+- Retrofit/Gson DTO 一律视为不可信输入。即使 Kotlin 属性声明为非空，缺失字段、错误类型或 Gson 产生的运行时 null 也必须进入固定失败结果，不得通过 NPE、原始 Throwable 或提前发布泄漏。
+
+### Refresh 失败与 429 语义
+
+- refresh 401（含 `AUTH_REAUTHENTICATION_REQUIRED`）、未取得完整成功响应、200 body 缺失/截断/解析或字段校验失败、响应丢失、请求发送后连接中断/超时、userId 不匹配、compare-and-rotate 失败、`IO_FAILURE`、`PUBLISH_UNCERTAIN`、新 credential 保存结果无法证明，以及非 429 的异常或未批准状态，都必须清除可用 Access 状态并要求重新登录；不得回退或复用旧 Refresh Token。
+- 失败清理必须调用 owner-scoped invalidation：若当前 credential 仍属于原用户则清除；若已切换为另一用户则保留新用户 credential。A 的失败不得删除 B 的凭据。
+- 对后端已证明在轮换事务前拒绝的 429：不 replay 原业务请求，清除不可用的内存 Access 状态，可以保留仍匹配原 owner 的旧 Refresh credential，并返回受控临时失败；不得自动无限重试。`Retry-After` 只使用 Task 13 已验证的受控非负整数值。
+
+### single-flight 生命周期
+
+- single-flight key 至少包含 canonical userId 与 access generation。50 个同身份同 generation 的并发 401 必须恰好产生一次 refresh；每个业务请求最多两次网络发送（初始一次、replay 一次）。
+- 使用 Mutex + 共享 Deferred/等价结构区分 leader/waiter。首个调用者取消不得取消其他等待者共享的 refresh；不使用 `GlobalScope`。
+- refresh 工作使用调用方注入、可销毁的 `CoroutineScope`/`SupervisorJob` 或等价生命周期。flight 完成后按对象身份安全移除，不得误删后来为相同 key 建立的新 flight。
+- scope 销毁时，仍在进行且结果无法证明的 refresh 按重新登录规则处理。并发测试使用 barrier/latch 与有界 timeout，禁止固定 sleep。
+
+### ApiClientFactory 构造边界
+
+- Task 14 必须保持恰好三个 OkHttpClient：public-auth、authorized、refresh；不得为绕过构造依赖重复创建第二套 public 或 refresh client。
+- 允许在 `ApiClientFactory.kt` 内采用两阶段构造：先创建唯一 public-auth 与独立 refresh client/API，再创建 `TokenCoordinator`/`BusinessAuthenticator`，最后创建唯一 authorized client/API。
+- public-auth 与 refresh 始终使用 `Authenticator.NONE`；`BusinessAuthenticator` 只安装在 authorized client。正常构造不得发起网络，不创建全局 singleton，不把 CredentialStore 或 Token 保存到 Retrofit DTO 之外的新持久化位置。
+
+### 红灯、测试与最小实现
+
+- 先以计划测试建立红灯，至少证明：
+  - A 的请求延迟 401、期间切换为 B：A 零 replay，B Token 不进入 A 请求。
+  - A refresh 完成前 credential 已切换为 B：A 不覆盖、不清除 B credential。
+  - 同用户新 generation 已发布后收到旧 generation 401：直接使用新 Token replay 一次，不再次 refresh；两个并发波次含迟到旧 401 时总 refresh 仍为 1。
+  - compare-and-rotate owner/token mismatch 不写入；owner-scoped invalidation 不删除其他用户 credential。
+  - 50 并发请求只产生一次 refresh，且每个业务请求最多初始一次、replay 一次；replay 后第二个 401 不 refresh、不 replay。
+  - waiter 取消不取消共享 refresh；refresh 401 不递归。
+  - 200 缺字段、runtime null、错误 userId、非 `ACTIVE`、新旧 Refresh 相同、非法 Token、无效 expiry 均不发布。
+  - 响应丢失、保存失败与 `PUBLISH_UNCERTAIN` 后旧 Token 不再使用；429 保留仍匹配 owner 的 Refresh credential，但不 replay。
+  - 请求 tag 内部保存 canonical userId，但 `tag.toString()`、日志、异常与诊断信息不包含 userId、Access Token、Refresh Token、sessionId 或其他凭据。
+  - 原 Task 13 三客户端、origin、redirect、金额和错误解析测试继续全部通过。
+- 使用最小实现满足上述红灯，不实现 Task 15 状态机、启动联网、真实服务调用或业务入口。
 
 ### 命令、正常/测试路径与验收
 
@@ -485,13 +562,16 @@ Set-Location -LiteralPath 'D:\project\AndroidProject\account_book_android_cutove
 .\gradlew.bat testDebugUnitTest --tests 'com.example.account_book.auth.RefreshSingleFlightTest'
 .\gradlew.bat testDebugUnitTest --tests 'com.example.account_book.auth.RefreshAtomicPublicationTest'
 .\gradlew.bat testDebugUnitTest --tests 'com.example.account_book.network.BusinessAuthenticatorMockWebServerTest'
+.\gradlew.bat testDebugUnitTest --tests 'com.example.account_book.network.ApiSeparationTest'
+.\gradlew.bat testDebugUnitTest --tests 'com.example.account_book.network.ApprovedOriginInterceptorTest'
+.\gradlew.bat testDebugUnitTest --tests 'com.example.account_book.network.BusinessContractMockWebServerTest'
 .\gradlew.bat :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
 .\gradlew.bat testDebugUnitTest
 ```
 
-- 红灯先出现多 refresh、递归或提前 Access 发布；绿灯后将并发测试重复运行至少 20 次，再执行 2.2、2.3。
+- 红灯先出现混合身份快照、跨用户 replay、多 refresh、递归、旧 credential 覆盖/误删或提前 Access 发布；绿灯后将 barrier/latch 并发测试重复运行至少 20 次，再执行 2.2、2.3。
 - 正常维护页零 refresh/业务请求；测试只用 Fake CredentialStore/MockWebServer 和测试前缀材料。旧库哨兵不变，测试资源中的 alias/temp/包装材料零残留。
-- 停止条件：无限重试、超过一次 replay、旧 token 复用、落盘前发布、userId 不符仍发布/开库、正常路径网络、秘密日志、stable 变化。
+- 停止条件：非原子身份读取、A 请求携带 B Token replay、无限重试、超过一次 replay、旧 Token 复用、落盘前发布、userId 不符仍发布、owner/token mismatch 仍写入、A 失败清除 B credential、tag/日志/异常泄漏身份或凭据、正常路径网络、真实服务流量、计划外文件或 stable 变化。
 - Evidence/PROGRESS 更新后执行 2.4，提交 `feat: coordinate cutover token refresh recovery`。
 
 ## 8. Task 15：认证状态机与安全用户库打开
