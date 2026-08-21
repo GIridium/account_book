@@ -1,12 +1,16 @@
 package com.example.account_book.network.client
 
+import com.example.account_book.auth.RefreshSingleFlight
+import com.example.account_book.auth.TokenCoordinator
 import com.example.account_book.network.ApprovedOriginPolicy
 import com.example.account_book.network.api.BusinessApi
 import com.example.account_book.network.api.ProtectedAuthApi
 import com.example.account_book.network.api.PublicAuthApi
 import com.example.account_book.network.api.RefreshApi
 import com.example.account_book.network.client.ApprovedOriginInterceptor.AuthorizationMode
+import com.example.account_book.security.RefreshCredentialStore
 import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
 import okhttp3.Authenticator
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -17,7 +21,9 @@ import java.util.concurrent.TimeUnit
 internal class ApiClientFactory(
     private val isDebuggable: Boolean,
     private val releaseHttpsOrigins: Set<String>,
-    private val accessTokenProvider: () -> String?,
+    private val tokenCoordinator: TokenCoordinator,
+    private val credentialStore: RefreshCredentialStore,
+    private val refreshScope: CoroutineScope,
 ) {
     fun create(baseOrigin: String): ControlledApiClients {
         val approvedOrigin = ApprovedOriginPolicy.requireApproved(
@@ -25,9 +31,22 @@ internal class ApiClientFactory(
             isDebuggable = isDebuggable,
             releaseHttpsOrigins = releaseHttpsOrigins,
         )
-        val publicAuthClient = newClient(approvedOrigin, AuthorizationMode.NONE)
-        val authorizedClient = newClient(approvedOrigin, AuthorizationMode.ACCESS_TOKEN)
-        val refreshClient = newClient(approvedOrigin, AuthorizationMode.NONE)
+        val publicAuthClient = newClient(approvedOrigin, AuthorizationMode.NONE, Authenticator.NONE)
+        val refreshClient = newClient(approvedOrigin, AuthorizationMode.NONE, Authenticator.NONE)
+        val refreshApi = retrofit(approvedOrigin, refreshClient).create(RefreshApi::class.java)
+        val singleFlight = RefreshSingleFlight(refreshScope)
+        val businessAuthenticator = BusinessAuthenticator(
+            approvedOrigin = approvedOrigin,
+            tokenCoordinator = tokenCoordinator,
+            credentialStore = credentialStore,
+            refreshApi = refreshApi,
+            singleFlight = singleFlight,
+        )
+        val authorizedClient = newClient(
+            approvedOrigin,
+            AuthorizationMode.ACCESS_TOKEN,
+            businessAuthenticator,
+        )
 
         return ControlledApiClients(
             publicAuthClient = publicAuthClient,
@@ -35,14 +54,16 @@ internal class ApiClientFactory(
             refreshClient = refreshClient,
             publicAuthApi = retrofit(approvedOrigin, publicAuthClient).create(PublicAuthApi::class.java),
             protectedAuthApi = retrofit(approvedOrigin, authorizedClient).create(ProtectedAuthApi::class.java),
-            refreshApi = retrofit(approvedOrigin, refreshClient).create(RefreshApi::class.java),
+            refreshApi = refreshApi,
             businessApi = retrofit(approvedOrigin, authorizedClient).create(BusinessApi::class.java),
+            refreshRecovery = singleFlight,
         )
     }
 
     private fun newClient(
         approvedOrigin: HttpUrl,
         authorizationMode: AuthorizationMode,
+        authenticator: Authenticator,
     ): OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -51,12 +72,12 @@ internal class ApiClientFactory(
         .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .authenticator(Authenticator.NONE)
+        .authenticator(authenticator)
         .addInterceptor(
             ApprovedOriginInterceptor(
                 approvedOrigin = approvedOrigin,
                 authorizationMode = authorizationMode,
-                accessTokenProvider = accessTokenProvider,
+                tokenCoordinator = if (authorizationMode == AuthorizationMode.ACCESS_TOKEN) tokenCoordinator else null,
             ),
         )
         .build()
@@ -75,7 +96,7 @@ internal class ApiClientFactory(
     }
 }
 
-internal data class ControlledApiClients(
+internal class ControlledApiClients(
     val publicAuthClient: OkHttpClient,
     val authorizedClient: OkHttpClient,
     val refreshClient: OkHttpClient,
@@ -83,4 +104,7 @@ internal data class ControlledApiClients(
     val protectedAuthApi: ProtectedAuthApi,
     val refreshApi: RefreshApi,
     val businessApi: BusinessApi,
-)
+    private val refreshRecovery: RefreshSingleFlight,
+) : AutoCloseable {
+    override fun close() = refreshRecovery.close()
+}

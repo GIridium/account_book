@@ -1,10 +1,13 @@
 package com.example.account_book.network
 
+import com.example.account_book.auth.AccessSession
+import com.example.account_book.auth.TokenCoordinator
 import com.example.account_book.network.api.BusinessApi
 import com.example.account_book.network.api.ProtectedAuthApi
 import com.example.account_book.network.api.PublicAuthApi
 import com.example.account_book.network.api.RefreshApi
 import com.example.account_book.network.client.ApiClientFactory
+import com.example.account_book.network.client.ControlledApiClients
 import com.example.account_book.network.model.v5.ChangePasswordRequestDto
 import com.example.account_book.network.model.v5.ForgotPasswordRequestDto
 import com.example.account_book.network.model.v5.LoginRequestDto
@@ -16,7 +19,12 @@ import com.example.account_book.network.model.v5.AuthTokenResponseDto
 import com.example.account_book.network.model.v5.GenericAcceptedResponseDto
 import com.example.account_book.network.model.v5.UserResponseDto
 import com.example.account_book.network.model.v5.VerifyEmailRequestDto
+import com.example.account_book.security.RefreshCredential
+import com.example.account_book.security.RefreshCredentialStore
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Request
@@ -68,7 +76,9 @@ class ApiSeparationTest {
             assertTrue(client.interceptors.none { it is HttpLoggingInterceptor })
             assertTrue(client.networkInterceptors.none { it is HttpLoggingInterceptor })
         }
+        assertSame(Authenticator.NONE, clients.publicAuthClient.authenticator)
         assertSame(Authenticator.NONE, clients.refreshClient.authenticator)
+        assertFalse(clients.authorizedClient.authenticator === Authenticator.NONE)
         assertEquals(0, server.requestCount)
     }
 
@@ -230,11 +240,7 @@ class ApiSeparationTest {
         assertEquals(0, server.requestCount)
     }
 
-    private fun clients(accessToken: String?) = ApiClientFactory(
-        isDebuggable = true,
-        releaseHttpsOrigins = emptySet(),
-        accessTokenProvider = { accessToken },
-    ).create(BASE_ORIGIN)
+    private fun clients(accessToken: String?) = controlledTestClients(accessToken)
 
     private fun enqueueJson(status: Int, body: String) {
         server.enqueue(
@@ -257,4 +263,39 @@ class ApiSeparationTest {
         const val AUTH_RESPONSE = """{"tokenType":"Bearer","accessToken":"access-value","accessTokenExpiresInSeconds":900,"refreshToken":"refresh-value","refreshTokenExpiresInSeconds":2592000,"sessionId":"00000000-0000-4000-8000-000000000002","user":$USER_RESPONSE}"""
         const val ACCEPTED_RESPONSE = """{"message":"accepted"}"""
     }
+}
+
+internal fun controlledTestClients(accessToken: String?): ControlledApiClients {
+    val coordinator = TokenCoordinator()
+    if (accessToken != null) {
+        coordinator.replaceSession(
+            AccessSession.create(
+                canonicalUserId = "00000000-0000-4000-8000-000000000131",
+                accessToken = accessToken,
+                generation = 0,
+                sessionId = "00000000-0000-4000-8000-000000000132",
+                accessTokenExpiresInSeconds = 900,
+                refreshTokenExpiresInSeconds = 2_592_000,
+            ),
+        )
+    }
+    return ApiClientFactory(
+        isDebuggable = true,
+        releaseHttpsOrigins = emptySet(),
+        tokenCoordinator = coordinator,
+        credentialStore = EmptyRefreshCredentialStore,
+        refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ).create("http://127.0.0.1:8080/")
+}
+
+private data object EmptyRefreshCredentialStore : RefreshCredentialStore {
+    override fun read(expectedUserId: String): RefreshCredential? = null
+
+    override fun compareAndRotate(
+        expectedUserId: String,
+        expectedRefreshToken: ByteArray,
+        newRefreshToken: ByteArray,
+    ): Boolean = false
+
+    override fun invalidateIfOwnedBy(expectedUserId: String): Boolean = false
 }

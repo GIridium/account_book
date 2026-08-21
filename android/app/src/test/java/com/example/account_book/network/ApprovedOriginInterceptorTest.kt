@@ -1,6 +1,5 @@
 package com.example.account_book.network
 
-import com.example.account_book.network.client.ApiClientFactory
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -131,6 +130,7 @@ class ApprovedOriginInterceptorTest {
             "Bearer " + "already-prefixed",
             "line\nbreak",
             "tab\tvalue",
+            "x".repeat(8 * 1024 + 1),
         )
         invalid.forEach { token ->
             val clients = clients(token)
@@ -164,11 +164,7 @@ class ApprovedOriginInterceptorTest {
         }
     }
 
-    private fun clients(token: String?) = ApiClientFactory(
-        isDebuggable = true,
-        releaseHttpsOrigins = emptySet(),
-        accessTokenProvider = { token },
-    ).create(BASE_ORIGIN)
+    private fun clients(token: String?) = controlledTestClients(token)
 
     private fun assertRejected(origin: String, isDebuggable: Boolean, releaseOrigins: Set<String> = emptySet()) {
         val failure = checkNotNull(runCatching {

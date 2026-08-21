@@ -331,3 +331,16 @@
 - 设备：`emulator-5554`（`sdk_gphone64_x86_64`、API 35、ABI x86_64）；只安装 Cutover Debug 与 `-r -t` test APK，Release 未安装。完整 instrumentation 连续两轮均 11/11；冷启动前台精确为 Cutover MainActivity，维护页 0 clickable/0 业务入口，零数据库、零业务网络、零旧 DAO/Repository 初始化，目标进程敏感日志命中 0。
 - 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecar 0/0/0 前后零变化；其余测试资源归零。Stable metadata 前后 SHA-256 均为 `d95cdb1bc50f98a8258b3952d55d95eb2021245cd44ded08a9048e905a0ef939`，Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
 - 完整证据：`docs/android-auth/evidence/task-13-controlled-api-clients.md`。未修改 Gradle、Manifest、资源、Application、MainActivity、旧网络文件、后端、Flyway、V1～V5 或 Room schema；未连接真实服务，未操作 Docker/PostgreSQL/Redis/SMTP；未 push/merge/rebase/reset/amend；Task 14 未开始。
+
+## 2026-08-21 — Task 14 Refresh single-flight 与认证恢复
+
+- 开始 HEAD：`ed6d0549be0413cc6c4bb46b90ddb2009cca93d2`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Task 13 evidence 为祖先，Stable Git 与旧库哨兵门禁通过。
+- 原子快照：`TokenCoordinator` 单锁发布 canonical userId、Access Token 与单调 generation 的不可变快照；authorized 初始请求以同一快照构造 Authorization 和脱敏请求 tag，tag 不保存 Token/sessionId，固定 `toString()` 不泄漏内部身份或凭据。
+- 凭据轮换：`CredentialStore` 严格验证 canonical owner，以常量时间比较旧 Refresh Token 后 compare-and-rotate；owner-scoped invalidation 保留另一用户凭据。Refresh credential 支持显式销毁与字节清零；Access Token 只在内存。
+- 恢复语义：A→B 的延迟 401 为零 refresh/零 replay且绝不使用 B Token；同用户新 generation 最多 replay 一次；同 generation 才加入 userId+generation single-flight。新 Refresh 持久化成功并复核身份后才发布 Access；401、响应丢失、无效响应和不确定保存要求重新登录，429 不 replay且保留仍匹配 owner 的旧 Refresh。
+- 三客户端：继续恰好 public-auth、authorized、refresh 三个 OkHttpClient；public/refresh 为 `Authenticator.NONE`，唯一 `BusinessAuthenticator` 只属于 authorized。三者禁 redirect，构造与正常维护入口均不联网。
+- TDD 与并发：生产类型缺失时三组计划测试按预期编译红灯；最终 Task 14 定向 17/17，Task 13 回归 20/20。50 并发 401 恰好一次 refresh、每业务请求最多两次发送，连同 waiter cancellation 连续 20/20 轮通过。
+- 完整验收：完整 JVM 83/83；Debug/Release/test 构建成功。实际身份依次为 Cutover、Stable、Cutover test，test 只目标 Cutover；Release 仅构建未安装。设备 `emulator-5554`（API 35、x86_64）完整 instrumentation 11/11。
+- 安全启动：Cutover 冷启动前台组件精确，维护页 0 clickable/0 业务入口；instrumentation 证明零数据库打开、零 refresh/业务网络，最终目标进程 26 行日志禁止模式命中 0。新认证恢复组件未接入正常入口。
+- 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecar 0/0/0 前后零变化；其余测试资源归零。Stable metadata 前后 SHA-256 均为 `f1b0bce08104e7cfea0a55b22d74978cd5313a3f5b6f07a7c70831ba7c17556d`，Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- 完整证据：`docs/android-auth/evidence/task-14-refresh-recovery.md`。未修改 Gradle、Manifest、资源、MainActivity、Room schema、后端或计划文档；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 15 未开始。

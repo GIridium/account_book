@@ -4,15 +4,32 @@ import android.content.Context
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
 import java.util.UUID
 
 internal class RefreshCredential private constructor(
     val userId: String,
     refreshToken: ByteArray,
-) {
+) : AutoCloseable {
     private val refreshTokenBytes = refreshToken.copyOf()
+    private var destroyed = false
 
-    fun refreshTokenCopy(): ByteArray = refreshTokenBytes.copyOf()
+    @Synchronized
+    fun refreshTokenCopy(): ByteArray {
+        check(!destroyed) { "CREDENTIAL_DESTROYED" }
+        return refreshTokenBytes.copyOf()
+    }
+
+    @Synchronized
+    fun destroy() {
+        if (destroyed) return
+        refreshTokenBytes.fill(0)
+        destroyed = true
+    }
+
+    override fun close() = destroy()
+
+    override fun toString(): String = "RefreshCredential(redacted)"
 
     companion object {
         fun create(userId: String, refreshToken: ByteArray): RefreshCredential =
@@ -20,46 +37,105 @@ internal class RefreshCredential private constructor(
     }
 }
 
+internal interface RefreshCredentialStore {
+    fun read(expectedUserId: String): RefreshCredential?
+
+    fun compareAndRotate(
+        expectedUserId: String,
+        expectedRefreshToken: ByteArray,
+        newRefreshToken: ByteArray,
+    ): Boolean
+
+    fun invalidateIfOwnedBy(expectedUserId: String): Boolean
+}
+
 internal class CredentialStore(
     private val files: AtomicEncryptedFileStore,
     private val crypto: KeystoreAesGcm,
     private val spec: SecurityMaterialSpec = SecurityAliases.REFRESH_CREDENTIAL,
-) {
+) : RefreshCredentialStore {
+    @Synchronized
     fun save(userId: String, refreshToken: ByteArray) {
         publish(userId, refreshToken)
     }
 
+    @Synchronized
     fun rotate(userId: String, newRefreshToken: ByteArray) {
         publish(userId, newRefreshToken)
     }
 
-    fun read(expectedUserId: String): RefreshCredential? {
+    @Synchronized
+    override fun read(expectedUserId: String): RefreshCredential? {
         validateUserId(expectedUserId)
+        val credential = readRecord() ?: return null
+        return try {
+            if (credential.userId != expectedUserId) {
+                throw SecurityStorageException(SecurityStorageError.OWNER_MISMATCH)
+            }
+            RefreshCredential.create(credential.userId, credential.token)
+        } finally {
+            credential.token.fill(0)
+        }
+    }
+
+    @Synchronized
+    override fun compareAndRotate(
+        expectedUserId: String,
+        expectedRefreshToken: ByteArray,
+        newRefreshToken: ByteArray,
+    ): Boolean {
+        validateUserId(expectedUserId)
+        validateTokenBytes(expectedRefreshToken)
+        validateTokenBytes(newRefreshToken)
+        val credential = readRecord() ?: return false
+        return try {
+            if (credential.userId != expectedUserId) return false
+            if (!MessageDigest.isEqual(credential.token, expectedRefreshToken)) return false
+            publish(expectedUserId, newRefreshToken)
+            true
+        } finally {
+            credential.token.fill(0)
+        }
+    }
+
+    @Synchronized
+    override fun invalidateIfOwnedBy(expectedUserId: String): Boolean {
+        validateUserId(expectedUserId)
+        val credential = readRecord() ?: return false
+        return try {
+            if (credential.userId != expectedUserId) return false
+            files.delete(StoreFile.REFRESH_CREDENTIAL)
+            true
+        } finally {
+            credential.token.fill(0)
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        files.delete(StoreFile.REFRESH_CREDENTIAL)
+    }
+
+    private fun readRecord(): DecodedCredential? {
         val ciphertext = files.read(StoreFile.REFRESH_CREDENTIAL) ?: return null
         val plaintext = crypto.decrypt(spec, ciphertext)
         return try {
             val credential = CredentialRecord.decode(plaintext)
-            if (credential.userId != expectedUserId) {
+            try {
+                validateUserId(credential.userId)
+                credential
+            } catch (failure: Exception) {
                 credential.token.fill(0)
-                throw SecurityStorageException(SecurityStorageError.OWNER_MISMATCH)
-            }
-            RefreshCredential.create(credential.userId, credential.token).also {
-                credential.token.fill(0)
+                throw failure
             }
         } finally {
             plaintext.fill(0)
         }
     }
 
-    fun clear() {
-        files.delete(StoreFile.REFRESH_CREDENTIAL)
-    }
-
     private fun publish(userId: String, refreshToken: ByteArray) {
         validateUserId(userId)
-        if (refreshToken.isEmpty() || refreshToken.size > MAX_TOKEN_BYTES) {
-            throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)
-        }
+        validateTokenBytes(refreshToken)
         val tokenCopy = refreshToken.copyOf()
         val plaintext = CredentialRecord.encode(userId, tokenCopy)
         tokenCopy.fill(0)
@@ -77,7 +153,13 @@ internal class CredentialStore(
         } catch (_: Throwable) {
             throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)
         }
-        if (parsed.toString() != userId.lowercase()) {
+        if (parsed.toString() != userId) {
+            throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)
+        }
+    }
+
+    private fun validateTokenBytes(refreshToken: ByteArray) {
+        if (refreshToken.isEmpty() || refreshToken.size > MAX_TOKEN_BYTES) {
             throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)
         }
     }

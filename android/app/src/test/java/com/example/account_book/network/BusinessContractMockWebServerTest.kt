@@ -1,6 +1,5 @@
 package com.example.account_book.network
 
-import com.example.account_book.network.client.ApiClientFactory
 import com.example.account_book.network.model.v5.ApiErrorKind
 import com.example.account_book.network.model.v5.ApiErrorParseResult
 import com.example.account_book.network.model.v5.ApiErrorParser
@@ -240,11 +239,7 @@ class BusinessContractMockWebServerTest {
         assertTrue(ApiErrorParser.parse(204, "not-json".toResponseBody()) is ApiErrorParseResult.NoContent)
     }
 
-    private fun clients() = ApiClientFactory(
-        isDebuggable = true,
-        releaseHttpsOrigins = emptySet(),
-        accessTokenProvider = { "header.payload.signature" },
-    ).create(BASE_ORIGIN)
+    private fun clients() = controlledTestClients("header.payload.signature")
 
     private fun enqueueJson(status: Int, body: String) {
         server.enqueue(
