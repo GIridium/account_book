@@ -38,6 +38,8 @@ internal class RefreshCredential private constructor(
 }
 
 internal interface RefreshCredentialStore {
+    fun readCurrentCredential(): RefreshCredential? = null
+
     fun read(expectedUserId: String): RefreshCredential?
 
     fun compareAndRotate(
@@ -64,6 +66,16 @@ internal class CredentialStore(
     @Synchronized
     fun rotate(userId: String, newRefreshToken: ByteArray) {
         publish(userId, newRefreshToken)
+    }
+
+    @Synchronized
+    override fun readCurrentCredential(): RefreshCredential? {
+        val credential = readRecord() ?: return null
+        return try {
+            RefreshCredential.create(credential.userId, credential.token)
+        } finally {
+            credential.token.fill(0)
+        }
     }
 
     @Synchronized

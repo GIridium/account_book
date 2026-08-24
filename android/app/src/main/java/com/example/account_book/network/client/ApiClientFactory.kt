@@ -35,11 +35,15 @@ internal class ApiClientFactory(
         val refreshClient = newClient(approvedOrigin, AuthorizationMode.NONE, Authenticator.NONE)
         val refreshApi = retrofit(approvedOrigin, refreshClient).create(RefreshApi::class.java)
         val singleFlight = RefreshSingleFlight(refreshScope)
+        val sessionRefreshRecovery = SharedSessionRefreshRecovery(
+            credentialStore = credentialStore,
+            refreshApi = refreshApi,
+        )
         val businessAuthenticator = BusinessAuthenticator(
             approvedOrigin = approvedOrigin,
             tokenCoordinator = tokenCoordinator,
             credentialStore = credentialStore,
-            refreshApi = refreshApi,
+            refreshRecovery = sessionRefreshRecovery,
             singleFlight = singleFlight,
         )
         val authorizedClient = newClient(
@@ -56,7 +60,8 @@ internal class ApiClientFactory(
             protectedAuthApi = retrofit(approvedOrigin, authorizedClient).create(ProtectedAuthApi::class.java),
             refreshApi = refreshApi,
             businessApi = retrofit(approvedOrigin, authorizedClient).create(BusinessApi::class.java),
-            refreshRecovery = singleFlight,
+            sessionRefreshRecovery = sessionRefreshRecovery,
+            singleFlight = singleFlight,
         )
     }
 
@@ -104,7 +109,8 @@ internal class ControlledApiClients(
     val protectedAuthApi: ProtectedAuthApi,
     val refreshApi: RefreshApi,
     val businessApi: BusinessApi,
-    private val refreshRecovery: RefreshSingleFlight,
+    val sessionRefreshRecovery: SessionRefreshRecovery,
+    private val singleFlight: RefreshSingleFlight,
 ) : AutoCloseable {
-    override fun close() = refreshRecovery.close()
+    override fun close() = singleFlight.close()
 }

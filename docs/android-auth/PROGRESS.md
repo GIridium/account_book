@@ -354,3 +354,15 @@
 - 验收：Task 14 定向 17/17、完整 JVM 86/86；Debug/Release/test 构建成功；`emulator-5554` 完整 Cutover instrumentation 11/11。维护入口前台精确、0 clickable/0 业务入口、零数据库/零业务网络、禁止日志模式命中 0。
 - 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime `1785651825805`、sidecar 0/0/0 不变，其他数据库测试资源为 0；Stable metadata 前后 SHA-256 均为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`，Stable Git HEAD/ref/status 不变。
 - 范围：两个生产 Kotlin、两个 JVM 测试、Task 14 evidence 与 `PROGRESS.md`；未修改设计/实施计划、Gradle、Manifest、资源、Room schema、后端或外部服务；Task 15 未开始。
+
+## 2026-08-24 — Task 15 认证状态机与安全用户数据库门禁
+
+- 开始 HEAD：`88001240d1bf569c647065a644ad8e13cf4184ff`；分支 `feature/android-auth-cutover`；工作区干净、无 upstream，Stable Git 与跨 Task 哨兵门禁通过。
+- 七状态：`SignedOut`、`Registering`、`AwaitingEmailVerification`、`RestoringSession`、`LockedOffline`、`Authenticated`、`FatalLocalDataError`；单一 Mutex 串行转换并拒绝 stale/非法事件。
+- 冷启动：无凭据为 SignedOut 且零网络/零数据库；离线或暂时不可用为 LockedOffline 且不开 Room。严格发现的 credential owner 通过共享 Task 14 Refresh 核心完成轮换与响应核对后，状态机再次核对 owner/attempt，才打开唯一用户库并发布 AccessSession。
+- A→B：先阻止 A 新引用/停 scope、撤销 handle、关 A 库、清 factory passphrase/组件引用，再认证并开 B；任何时刻最多一个 handle，stale component/handle fail closed。Authenticated 仅显示“账本组件准备中”，没有旧 NavHost、Category、CRUD、Outbox 或同步。
+- 范围扩展：仅按用户明确授权修改 `BusinessAuthenticator.kt`、`ApiClientFactory.kt`、`CredentialStore.kt`，分别用于共享安全恢复核心、把同一能力交给 AppContainer、严格读取当前可销毁 credential；仍恰好三个 OkHttpClient、一个 RefreshApi、一个 CredentialStore，未复制 Refresh 校验/轮换/条件清理。
+- 测试：Task 15 JVM 14/14；Task 14 三组回归 20/20，50 并发 single-flight 保持通过；完整 JVM 100/100。Debug/Release/test 构建成功，Release 未安装。
+- 设备：`emulator-5554`（`sdk_gphone64_x86_64`、API 35、x86_64）；只安装 Cutover Debug 与 `-r -t` test。Task 15 定向 instrumentation 2/2，完整 Cutover instrumentation 13/13；正常维护入口 COLD、前台精确、零用户数据库、零网络收发、零业务入口，敏感日志禁止模式命中 0。
+- 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime seconds `1785651825`、sidecar 0/0/0 前后不变；其余 Task 15 测试 DB/包装/alias 归零。Stable metadata 前后相同，Git HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- 完整证据：`docs/android-auth/evidence/task-15-auth-state-database-gate.md`。未修改设计/实施计划、Gradle、Manifest、资源、Room schema 或后端；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 16 未开始。

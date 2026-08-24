@@ -49,6 +49,7 @@ import com.example.account_book.model.Category
 import com.example.account_book.ui.BudgetEditDialog
 import com.example.account_book.data.BudgetRepository
 import com.example.account_book.ui.maintenance.MaintenanceScreen
+import com.example.account_book.ui.auth.AuthStateRoot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -91,7 +92,10 @@ class MainActivity : ComponentActivity() {
             AccountBookTheme(
                 dynamicColor = false
             ) {
-                MaintenanceScreen()
+                AuthStateRoot(
+                    state = (application as AccountBookApplication).appContainer.authState,
+                    signedOutContent = { MaintenanceScreen() },
+                )
             }
         }
     }
