@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -23,6 +25,92 @@ import com.example.account_book.auth.Registering
 import com.example.account_book.auth.RestoringSession
 import com.example.account_book.auth.SignedOut
 import kotlinx.coroutines.flow.StateFlow
+
+@Composable
+internal fun AuthStateRoot(viewModel: AuthViewModel) {
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    when (authState) {
+        SignedOut -> when (uiState.page) {
+            SignedOutPage.LOGIN -> LoginScreen(
+                notice = uiState.notice,
+                submitting = uiState.isSubmitting,
+                onLogin = viewModel::login,
+                onRegister = viewModel::openRegistration,
+                onForgotPassword = viewModel::openForgotPassword,
+            )
+            SignedOutPage.FORGOT_PASSWORD -> ForgotPasswordScreen(
+                notice = uiState.notice,
+                submitting = uiState.isSubmitting,
+                onSubmit = viewModel::forgotPassword,
+                onReset = viewModel::openResetPassword,
+                onBack = viewModel::returnToLogin,
+            )
+            SignedOutPage.RESET_PASSWORD -> ResetPasswordScreen(
+                initialEmail = uiState.pendingEmail,
+                notice = uiState.notice,
+                submitting = uiState.isSubmitting,
+                onSubmit = viewModel::resetPassword,
+                onBack = viewModel::returnToLogin,
+            )
+        }
+        Registering -> RegisterScreen(
+            notice = uiState.notice,
+            submitting = uiState.isSubmitting,
+            onRegister = viewModel::register,
+            onBack = viewModel::cancelRegistration,
+        )
+        AwaitingEmailVerification -> VerificationScreen(
+            email = uiState.pendingEmail,
+            notice = uiState.notice,
+            submitting = uiState.isSubmitting,
+            onVerify = { viewModel.verifyEmail(uiState.pendingEmail, it) },
+            onResend = { viewModel.resendVerification(uiState.pendingEmail) },
+            onBack = viewModel::cancelRegistration,
+        )
+        RestoringSession -> StatusScreen("正在安全恢复会话")
+        LockedOffline -> {
+            LockedOfflineScreen(
+                notice = uiState.notice,
+                submitting = uiState.isSubmitting,
+                onRetry = viewModel::retryLockedSession,
+                onLogout = viewModel::showOfflineLogout,
+            )
+            if (uiState.showOfflineLogoutDialog) {
+                OfflineLogoutDialog(
+                    submitting = uiState.isSubmitting,
+                    onConfirm = viewModel::confirmOfflineLogout,
+                    onDismiss = viewModel::dismissOfflineLogout,
+                )
+            }
+        }
+        Authenticated -> {
+            AuthenticatedPreparingScreen(
+                notice = uiState.notice,
+                submitting = uiState.isSubmitting,
+                onLogout = viewModel::showOnlineLogout,
+            )
+            if (uiState.showOnlineLogoutDialog) {
+                AlertDialog(
+                    onDismissRequest = viewModel::dismissOnlineLogout,
+                    title = { Text("确认退出？") },
+                    text = { Text("服务端确认退出后，应用才会关闭本地组件并清除本地认证凭据。") },
+                    confirmButton = {
+                        TextButton(onClick = viewModel::onlineLogout, enabled = !uiState.isSubmitting) {
+                            Text("退出")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = viewModel::dismissOnlineLogout, enabled = !uiState.isSubmitting) {
+                            Text("取消")
+                        }
+                    },
+                )
+            }
+        }
+        FatalLocalDataError -> FatalLocalDataErrorScreen()
+    }
+}
 
 @Composable
 internal fun AuthStateRoot(
@@ -42,23 +130,26 @@ internal fun AuthStateRoot(
 }
 
 @Composable
+private fun AuthenticatedPreparingScreen(
+    notice: String?,
+    submitting: Boolean,
+    onLogout: () -> Unit,
+) {
+    AuthScreenLayout("账本组件准备中", notice) {
+        Text("认证已完成，业务界面尚未开放。")
+        TextButton(onClick = onLogout, enabled = !submitting) { Text("退出账号") }
+    }
+}
+
+@Composable
 private fun StatusScreen(message: String) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 32.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-            )
+            Text(message, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         }
     }
 }

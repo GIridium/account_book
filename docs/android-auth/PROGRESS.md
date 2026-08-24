@@ -366,3 +366,14 @@
 - 设备：`emulator-5554`（`sdk_gphone64_x86_64`、API 35、x86_64）；只安装 Cutover Debug 与 `-r -t` test。Task 15 定向 instrumentation 2/2，完整 Cutover instrumentation 13/13；正常维护入口 COLD、前台精确、零用户数据库、零网络收发、零业务入口，敏感日志禁止模式命中 0。
 - 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime seconds `1785651825`、sidecar 0/0/0 前后不变；其余 Task 15 测试 DB/包装/alias 归零。Stable metadata 前后相同，Git HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
 - 完整证据：`docs/android-auth/evidence/task-15-auth-state-database-gate.md`。未修改设计/实施计划、Gradle、Manifest、资源、Room schema 或后端；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 16 未开始。
+
+## 2026-08-24 — Task 16 Cutover 认证 UI
+
+- 开始 HEAD：`886f2eec3a6b013c6f24339c45ed632c31e18027`；分支 `feature/android-auth-cutover`；工作区干净、无 upstream，Stable Git 与跨 Task 哨兵门禁通过。
+- 认证入口：SignedOut 提供登录、注册、邮箱验证/重发、忘记/重置密码；另有 LockedOffline、本地安全错误、Authenticated preparing 和在线/离线退出。MainActivity 只渲染 AuthStateRoot，未恢复旧 NavHost、Repository、用户数据库直连或业务 UI。
+- 安全接线：UI 复用既有 public-auth/authorized client、CredentialStore 和 Task 15 串行状态机；登录/验证响应严格核对身份后才进入数据库门禁。在线 logout 仅在服务端 204 后关闭组件并清凭据；离线退出明确保留服务端 Session 与未同步本地数据，不删除用户数据库。
+- 敏感状态：密码/验证码只使用 `remember`，配置重建后清空；不进入 Saveable/SavedState/Bundle/日志/异常/evidence。单一提交锁抑制重复请求，固定错误文案不枚举账号或显示服务端内部信息。
+- 授权范围：除计划文件外，用户预先授权 `AppContainer.kt`、`AuthCoordinator.kt`；全量回归发现旧维护页测试语义冲突后，用户另行明确授权只更新 `CutoverMaintenanceEntryInstrumentedTest.kt`。该测试继续验证精确包身份、零用户数据库、零自动网络、日志安全和业务入口不可达。
+- 验收：两组 Task 16 Compose instrumentation 合计 6/6，更新的 SignedOut 入口测试 1/1，完整 Cutover instrumentation 19/19；完整 JVM 100/100。Debug/Release/test APK 构建成功，Release 未安装。
+- 设备与冻结：`emulator-5554`（`sdk_gphone64_x86_64`、API 35、x86_64）冷启动 COLD 且前台组件精确；登录入口零用户数据库、零自动认证/业务网络，实际 PID 27 行日志禁止模式命中 0。哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime seconds `1785651825`、sidecar 0/0/0 不变；其余测试资源归零。Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- 完整证据：`docs/android-auth/evidence/task-16-auth-ui.md`。未修改设计/实施计划、Gradle、Manifest、Room schema 或后端；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 17 未开始。

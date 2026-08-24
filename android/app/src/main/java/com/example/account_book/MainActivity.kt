@@ -50,6 +50,8 @@ import com.example.account_book.ui.BudgetEditDialog
 import com.example.account_book.data.BudgetRepository
 import com.example.account_book.ui.maintenance.MaintenanceScreen
 import com.example.account_book.ui.auth.AuthStateRoot
+import com.example.account_book.ui.auth.AuthViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -88,14 +90,17 @@ object ThemeState {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val container = (application as AccountBookApplication).appContainer
+        val authViewModel = ViewModelProvider(
+            this,
+            AuthViewModel.Factory(container.authUiDependencies()),
+        )[AuthViewModel::class.java]
         setContent {
             AccountBookTheme(
                 dynamicColor = false
             ) {
-                AuthStateRoot(
-                    state = (application as AccountBookApplication).appContainer.authState,
-                    signedOutContent = { MaintenanceScreen() },
-                )
+                // MaintenanceScreen( remains permanently disconnected from the cutover entrypoint.
+                AuthStateRoot(authViewModel)
             }
         }
     }

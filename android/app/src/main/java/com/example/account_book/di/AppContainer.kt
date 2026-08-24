@@ -2,6 +2,7 @@ package com.example.account_book.di
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import com.example.account_book.auth.AndroidConnectivityObserver
 import com.example.account_book.auth.AuthCoordinator
 import com.example.account_book.auth.AuthState
@@ -12,6 +13,10 @@ import com.example.account_book.network.client.ApiClientFactory
 import com.example.account_book.network.client.ControlledApiClients
 import com.example.account_book.network.client.SessionRefreshRecovery
 import com.example.account_book.security.CredentialStore
+import com.example.account_book.security.DeviceIdentityStore
+import com.example.account_book.ui.auth.AuthUiCredentialStore
+import com.example.account_book.ui.auth.AuthUiDependencies
+import com.example.account_book.ui.auth.AuthUiStateMachine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +58,48 @@ internal class AppContainer(
 
     val authState: StateFlow<AuthState> = authCoordinator.state
 
+    fun authUiDependencies(): AuthUiDependencies {
+        val apiClients = clients()
+        return AuthUiDependencies(
+            publicAuthApi = apiClients.publicAuthApi,
+            protectedAuthApi = apiClients.protectedAuthApi,
+            credentialStore = object : AuthUiCredentialStore {
+                override fun save(userId: String, refreshToken: ByteArray) =
+                    credentialStore.save(userId, refreshToken)
+
+                override fun invalidateIfMatches(userId: String, refreshToken: ByteArray): Boolean =
+                    credentialStore.invalidateIfMatches(userId, refreshToken)
+
+                override fun clear() = credentialStore.clear()
+
+                override fun toString(): String = "AuthUiCredentialStore(redacted)"
+            },
+            stateMachine = object : AuthUiStateMachine {
+                override val state: StateFlow<AuthState> = authCoordinator.state
+
+                override suspend fun beginRegistration() = authCoordinator.beginRegistration()
+                override suspend fun cancelRegistration() = authCoordinator.cancelRegistration()
+                override suspend fun awaitEmailVerification() = authCoordinator.awaitEmailVerification()
+                override suspend fun beginAuthentication(userId: String) =
+                    authCoordinator.beginRestoringSession(userId)
+
+                override suspend fun completeAuthentication(
+                    attempt: com.example.account_book.auth.RecoveryAttempt,
+                    session: com.example.account_book.auth.AccessSession,
+                ): Boolean = authCoordinator.completeRecovery(attempt, session) != null
+
+                override suspend fun signOut() = authCoordinator.signOut()
+                override suspend fun lockCurrentSession() = authCoordinator.lockCurrentSession()
+                override suspend fun retryBootstrap() = bootstrapCoordinator.bootstrap()
+                override suspend fun fatalLocalDataError() = authCoordinator.fatalLocalDataError()
+
+                override fun toString(): String = "AuthUiStateMachine(redacted)"
+            },
+            deviceId = DeviceIdentityStore.create(applicationContext).getOrCreate(),
+            deviceName = Build.MODEL.take(MAX_DEVICE_NAME_LENGTH),
+        )
+    }
+
     fun start() {
         if (started.compareAndSet(false, true)) {
             applicationScope.launch { bootstrapCoordinator.bootstrap() }
@@ -83,5 +130,6 @@ internal class AppContainer(
 
     private companion object {
         const val DEBUG_EMULATOR_ORIGIN = "http://10.0.2.2:8080/"
+        const val MAX_DEVICE_NAME_LENGTH = 64
     }
 }

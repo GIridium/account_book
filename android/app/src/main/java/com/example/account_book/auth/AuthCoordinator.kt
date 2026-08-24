@@ -128,6 +128,20 @@ internal class AuthCoordinator(
 
     suspend fun awaitEmailVerification() = transition(setOf(Registering), AwaitingEmailVerification)
 
+    suspend fun cancelRegistration() = transition(
+        setOf(Registering, AwaitingEmailVerification),
+        SignedOut,
+    )
+
+    suspend fun lockCurrentSession() = mutex.withLock {
+        check(mutableState.value === Authenticated || mutableState.value === LockedOffline) {
+            "INVALID_AUTH_TRANSITION"
+        }
+        teardownCurrentSessionLocked()
+        activeAttempt = null
+        mutableState.value = LockedOffline
+    }
+
     internal suspend fun currentComponentForTest(): UserSessionComponent? = mutex.withLock {
         activeComponent
     }
