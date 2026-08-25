@@ -1,7 +1,6 @@
 package com.example.account_book.security
 
 import com.example.account_book.network.ApprovedOriginPolicy
-import com.example.account_book.network.RetrofitClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,15 +71,13 @@ class ManifestSecurityPolicyTest {
 
     @Test
     fun releaseClientHasNoFabricatedOrCleartextFallbackOrigin() {
-        RetrofitClient.initialize(isDebuggable = false)
-        try {
-            RetrofitClient.apiService
-            fail("Release network client unexpectedly obtained an origin")
-        } catch (failure: IllegalStateException) {
-            assertEquals("APPROVED_HTTPS_ORIGIN_REQUIRED", failure.message)
-        } finally {
-            RetrofitClient.initialize(isDebuggable = true)
-        }
+        assertFalse(productionFile("network/RetrofitClient.kt").exists())
+        assertFalse(productionFile("network/ApiService.kt").exists())
+        val factory = productionFile("network/client/ApiClientFactory.kt").readText()
+        assertTrue(factory.contains("ApprovedOriginPolicy.requireApproved"))
+        assertTrue(factory.contains("followRedirects(false)"))
+        assertTrue(factory.contains("followSslRedirects(false)"))
+        assertFalse(factory.contains("HttpLoggingInterceptor"))
     }
 
     @Test
@@ -263,6 +260,9 @@ class ManifestSecurityPolicyTest {
 
     private fun androidRoot(): File = generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
         .first { File(it, "app/src/main").isDirectory }
+
+    private fun productionFile(relative: String): File =
+        File(androidRoot(), "app/src/main/java/com/example/account_book/$relative")
 
     private fun String.countOccurrences(value: String): Int = windowed(value.length).count { it == value }
 

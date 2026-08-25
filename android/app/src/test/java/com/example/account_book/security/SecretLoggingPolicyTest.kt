@@ -9,7 +9,8 @@ import java.io.File
 class SecretLoggingPolicyTest {
     @Test
     fun retrofitHasNoBodyHeaderOrGeneralPurposeHttpLogger() {
-        val retrofit = productionFile("network/RetrofitClient.kt").readText()
+        assertFalse(productionFile("network/RetrofitClient.kt").exists())
+        val retrofit = productionFile("network/client/ApiClientFactory.kt").readText()
 
         assertFalse(retrofit.contains("HttpLoggingInterceptor"))
         assertFalse(retrofit.contains("Level.BODY"))
@@ -58,11 +59,9 @@ class SecretLoggingPolicyTest {
         val source = application.readText()
         val disableIndex = source.indexOf("Logger.setTarget(NoopTarget())")
         val superIndex = source.indexOf("super.onCreate()")
-        val retrofitIndex = source.indexOf("RetrofitClient.initialize(")
 
         assertTrue("NoopTarget is not installed by production initialization", disableIndex >= 0)
         assertTrue("NoopTarget must precede Application initialization", disableIndex < superIndex)
-        assertTrue("NoopTarget must precede network initialization", disableIndex < retrofitIndex)
 
         val sqlCipherInitializers = productionKotlinFiles().flatMap { file ->
             val sourceText = file.readText()

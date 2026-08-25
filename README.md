@@ -14,14 +14,15 @@
 - `DELETE /api/transactions/{id}` 成功时返回 `HTTP 204 No Content`。
 - 后端错误响应使用稳定 DTO，HTTP 500 不返回内部异常消息；默认关闭堆栈和 SQL 输出。
 - 后端提供 11 个 `/api/auth` 端点，使用 Argon2id、15 分钟 RS256 Access Token、30 天滑动 Session 和严格轮换的不透明 Refresh Token。
-- 邮箱验证成功自动登录；密码重置成功不自动登录。Transaction 与 Budget API 按 JWT `sub` 隔离；当前没有 Category API。
+- 邮箱验证成功自动登录；密码重置成功不自动登录。Transaction、Budget 与 Category API 按 JWT `sub` 隔离。
+- Android Cutover 已实现认证、安全凭据、每用户 SQLCipher Room，以及 personal 账本的 Transaction/Budget 本地原子 Outbox 和 Category 完整缓存；网络 Push/Pull 与冲突处理仍未实现。
 - 忘记密码和重发验证邮件只在请求线程完成规范化、双维度限流和有界入队：接受后统一返回 202，执行器不可用时统一返回 503，不在响应时序中查询账号或等待 SMTP。
 - 认证限流先在独立短事务中消费 IP Bucket，再消费 subject Bucket；IP 已拒绝时不计算或写入 subject。限流 Bucket、Refresh Token 和 Session 都由有界多批任务清理。
 - 2026-07-19 认证审计验收在重建后的独立 dev/test 数据库上完成：V1–V4 各一条成功记录，后端 122 个测试连续运行两次均为 0 failures/0 errors，两次 `bootRun` health 均为 200，弱 Pepper 启动被拒绝。
 
 ### 尚未完成
 
-- Android 客户端认证接入与凭据安全存储。
+- Android 业务 Outbox 的网络 Push/Pull、冲突解决与发布验收。
 - AI 服务集成。
 - 完整 API 文档。
 - 面向生产环境的配置、日志、安全和部署方案。

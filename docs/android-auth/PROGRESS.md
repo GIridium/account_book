@@ -388,3 +388,14 @@
 - TDD 与验收：MoneyCents 定向 3/3，Repository instrumentation 5/5；完整 JVM 103/103，完整 Cutover instrumentation 24/24。Debug/Release/test 构建成功，Release 未安装；正常认证入口保持零用户数据库、零 Category/业务请求，Authenticated 仍只显示 preparing。
 - 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime seconds `1785651825`、sidecar 0/0/0 不变；其余测试 DB/包装/alias 归零。Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净，package metadata 不变。
 - 完整证据：`docs/android-auth/evidence/task-17-transaction-outbox.md`。未修改设计/实施计划、Gradle、Manifest、资源、Room schema、认证 UI、网络客户端或后端；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 18 未开始。
+
+## 2026-08-25 — Task 18 personal 业务最终 Cutover
+
+- 开始 HEAD：`877fe439f20b650d2a1595935a0f2ae09c3b90e4`；Budget/Transaction 共享原子 Outbox 与全库 sequence，Category 完整验证后整批缓存。
+- Authenticated personal UI 只使用当前用户组件的实例 Repository；Long cents、UUID localId、inactive/无缓存门禁和待同步文案生效，AI/共享/添加账本/Push/Pull 隐藏。
+- 删除计划 15 个旧持久化、model、Mapper、global Repository 和 Retrofit 源；无桥接、双写、destructive fallback 或旧业务入口。
+- 定向 JVM 5/5、完整 JVM 108/108；Task 18 instrumentation 5/5，完整 instrumentation 双轮 29/29；三个 APK 构建通过，Release 未安装。
+- 哨兵最终 SHA/40 bytes/mtime/sidecar 零变化，随后按计划受控删除；测试资源归零。Stable HEAD/ref/status 和包 metadata 不变。
+- 终局删除后误执行了一次额外完整 instrumentation：测试初始化在 Cutover 沙箱重建相同 SHA、40-byte 哨兵但产生新 mtime；29 项中 23 项通过，6 个失败均为固定 `1785651825805` mtime 门禁，未发现生产路径读取、打开或改写旧数据库。未修改测试基线或伪造时间。
+- 再次精确核对 Cutover 包、UID 数据目录与 Stable 隔离后，按批准流程删除误重建哨兵及显式 sidecar；最终 Cutover 数据库、sidecar及其他测试资源为零。终局后不再运行 instrumentation；Task 19 必须先调整已退役跨 Task 哨兵的测试生命周期。
+- 完整证据：`docs/android-auth/evidence/task-18-business-cutover.md`。未实现远端同步/冲突解决，未操作后端或外部基础设施；Task 19 未开始。

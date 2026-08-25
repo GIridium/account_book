@@ -146,6 +146,14 @@ internal class AuthCoordinator(
         activeComponent
     }
 
+    internal suspend fun <T> withAuthenticatedComponent(block: (UserSessionComponent) -> T): T = mutex.withLock {
+        check(mutableState.value === Authenticated) { "AUTHENTICATED_COMPONENT_UNAVAILABLE" }
+        val component = checkNotNull(activeComponent) { "AUTHENTICATED_COMPONENT_UNAVAILABLE" }
+        val handle = component.databaseHandle()
+        check(handle.isActive() && component.ownerMatches(handle.userId)) { "AUTHENTICATED_COMPONENT_UNAVAILABLE" }
+        block(component)
+    }
+
     internal fun activeHandleCountForTest(): Int = databaseManager.activeHandleCountForTest()
 
     private suspend fun transition(allowed: Set<AuthState>, target: AuthState) = mutex.withLock {

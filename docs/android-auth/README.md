@@ -2,11 +2,11 @@
 
 ## 当前状态
 
-- 分支：`feature/android-auth`
+- 分支：`feature/android-auth-cutover`
 - 设计基线：`01ea4563f146d9a2b9b517bfd1a4903910efc0a7`
 - 目标：设计 Android 认证接入、每用户加密 Room、个人账本离线同步，以及所需的后端 V5 最小契约和设备 Session 上限。
-- 当前阶段：设计文档已建立，业务代码尚未实施。
-- 当前事实：后端认证和用户级业务隔离已经实现；Android 认证、安全存储、每用户数据库、V5 数据契约和新同步模型尚未实现。
+- 当前阶段：Cutover Task 11A～18 已按独立提交实施并完成本地验收。
+- 当前事实：Android 认证、安全存储、每用户加密数据库、受控 V5 client、personal Transaction/Budget 本地原子 Outbox、Category 原子缓存及个人账本 UI 已实现；Push/Pull、冲突解决、AI、共享与发布尚未实现。
 - 范围边界：本目录记录设计记忆，不是代码实施完成证明。
 
 ## 文档索引
@@ -51,7 +51,7 @@
 - 每次实施只能执行已审核计划中的一个清晰任务，并在完成后追加 `PROGRESS.md`。
 - API 路径、请求、响应或状态码变化必须同时检查 Android 与后端。
 - 文档、代码和运行结果不一致时，先报告差异；当前事实以可验证代码和运行结果为准。
-- 不得把规划中的 Android 认证、共享账本、AI 或生产部署写成已经实现。
+- 不得把尚未实现的 Push/Pull、冲突解决、共享账本、AI 或生产部署写成已经实现。
 - 不得复制、记录或提交真实密码、Token、私钥、Pepper、数据库凭据、SMTP 凭据、验证码或真实 `.env` 内容。
 - 环境核查只能记录变量是否存在，不得读取或输出真实值。
 - 发布准备必须同时检查 `LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL`。

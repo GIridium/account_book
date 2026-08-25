@@ -27,10 +27,10 @@
 当前 Android 客户端位于 `android/`：
 
 - 使用 Jetpack Compose 构建界面。
-- 使用 Room 保存本地账单和预算数据。
-- 使用 Retrofit/OkHttp 调用后端 `/api/transactions` 和 `/api/budgets`。
+- Cutover 使用每用户独立 SQLCipher Room 保存 personal 账目、预算、分类缓存和待处理 Outbox。
+- 三个受控 OkHttp/Retrofit client 隔离 public auth、authorized 与 refresh；authorized client 承载认证后业务 API。
 - 当前模拟器后端地址为 `http://10.0.2.2:8080/`。
-- 已存在本地数据与后端数据同步代码，但同步时机、冲突处理、失败恢复和一致性保证仍需审查。
+- Transaction/Budget 本地写与 Outbox 已原子提交；Category 响应完整验证后整批发布。网络 Push/Pull、冲突处理和远端同步状态尚未实现。
 - 已存在 AI 聊天界面，但当前仅使用本地固定规则生成示例回复，不是正式 AI 集成。
 
 ### Backend
@@ -83,7 +83,7 @@ Compose UI → Repository → Retrofit → Backend API
 Backend Controller → Service → Repository → JPA → PostgreSQL
 ```
 
-当前 Android Repository 中同时存在 Room 和 Retrofit 逻辑。以下问题属于待审查事项：
+当前 Cutover Android Repository 属于活动用户组件，Room 本地写不直接发网。以下问题仍属于后续事项：
 
 - 本地记录与服务端记录的主键和状态如何对应。
 - 离线修改如何排队和重试。
@@ -93,7 +93,7 @@ Backend Controller → Service → Repository → JPA → PostgreSQL
 
 ## 目标架构规则
 
-以下规则中后端认证与用户隔离已经实现；Android 认证接入和 AI 仍未完成：
+以下规则中后端认证与用户隔离、Android Cutover 认证及 personal 本地业务入口已经实现；AI 和业务同步仍未完成：
 
 - Android 通过后端 API 访问服务端业务数据，不直接访问 PostgreSQL。
 - 后端继续承担业务规则、数据访问、安全边界和外部服务集成。

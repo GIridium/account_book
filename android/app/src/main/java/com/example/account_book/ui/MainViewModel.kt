@@ -1,88 +1,43 @@
 package com.example.account_book.ui
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.account_book.data.BudgetRepository
-import com.example.account_book.data.TransactionRepository
-import com.example.account_book.model.Budget
-import com.example.account_book.model.Transaction
+import com.example.account_book.data.user.CategoryRefreshState
+import com.example.account_book.di.PersonalBookRuntime
+import com.example.account_book.domain.budget.BudgetChange
+import com.example.account_book.domain.budget.BudgetDraft
+import com.example.account_book.domain.transaction.NewTransaction
+import com.example.account_book.domain.transaction.TransactionChange
+import com.example.account_book.ui.business.BusinessUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import java.util.Date
-import com.example.account_book.security.DiagnosticCategory
-import com.example.account_book.security.SafeDiagnosticLogger
 
-class MainViewModel : ViewModel() {
-
-    private val _transactions = MutableStateFlow<List<Transaction>>(emptyList())
-    val transactions: StateFlow<List<Transaction>> = _transactions.asStateFlow()
-
-    private val _budgets = MutableStateFlow<List<Budget>>(emptyList())
-    val budgets: StateFlow<List<Budget>> = _budgets.asStateFlow()
-
-    init {
-        observeData()
+internal class MainViewModel(private val runtime: PersonalBookRuntime) : ViewModel() {
+    private val mutable = MutableStateFlow(BusinessUiState())
+    val state: StateFlow<BusinessUiState> = mutable.asStateFlow()
+    fun start() = submit { val catalog = runtime.categories.refresh(); reload(catalog.state, if (catalog.state == CategoryRefreshState.STALE) "分类暂时无法更新" else null) }
+    fun retryCategories() = start()
+    fun addTransaction(value: NewTransaction) = submit { runtime.transactions.create(value); reload(state.value.categoryState, "已保存，待同步") }
+    fun updateTransaction(id: java.util.UUID, version: Long, value: NewTransaction) = submit {
+        runtime.transactions.update(id, version, TransactionChange(value.bookKey, value.amount, value.categoryCode, value.type, value.remark, value.merchant, value.occurredOn))
+        reload(state.value.categoryState, "已保存，待同步")
     }
-
-    private fun observeData() {
-        viewModelScope.launch {
-            TransactionRepository.getAllTransactionsFlow()
-                .catch { e -> SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED) }
-                .collect { list ->
-                    _transactions.value = list
-                }
-        }
-
-        viewModelScope.launch {
-            BudgetRepository.getAllBudgetsFlow()
-                .catch { e -> SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED) }
-                .collect { list ->
-                    _budgets.value = list
-                }
-        }
+    fun deleteTransaction(id: java.util.UUID, version: Long) = submit { runtime.transactions.delete(id, version); reload(state.value.categoryState, "已删除，待同步") }
+    fun saveBudget(categoryCode: String, cents: Long, version: Long?) = submit {
+        if (version == null) runtime.budgets.create(BudgetDraft(categoryCode = categoryCode, limitCents = cents))
+        else runtime.budgets.update(version, BudgetChange(categoryCode = categoryCode, limitCents = cents))
+        reload(state.value.categoryState, "已保存，待同步")
     }
-
-    fun addTransaction(transaction: Transaction) {
-        viewModelScope.launch {
-            try {
-                TransactionRepository.addTransaction(transaction)
-            } catch (e: Exception) {
-                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
-            }
-        }
+    fun deleteBudget(categoryCode: String, version: Long) = submit { runtime.budgets.delete(categoryCode, version); reload(state.value.categoryState, "已删除，待同步") }
+    private suspend fun reload(categoryState: CategoryRefreshState, notice: String?) { mutable.value = BusinessUiState(runtime.transactions.list(), runtime.budgets.list(), runtime.categories.allForDisplay(), categoryState, notice, false) }
+    private fun submit(block: suspend () -> Unit) {
+        if (mutable.value.submitting) return
+        mutable.value = copy(submitting = true, notice = null)
+        viewModelScope.launch { try { block() } catch (_: Exception) { mutable.value = copy(submitting = false, notice = "操作未完成，请重试") } }
     }
-
-    fun updateTransaction(transaction: Transaction) {
-        viewModelScope.launch {
-            try {
-                TransactionRepository.updateTransaction(transaction)
-            } catch (e: Exception) {
-                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
-            }
-        }
-    }
-
-    fun deleteTransaction(id: Long) {
-        viewModelScope.launch {
-            try {
-                TransactionRepository.deleteTransaction(id)
-            } catch (e: Exception) {
-                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
-            }
-        }
-    }
-
-    fun saveBudgets(budgetsList: List<Budget>) {
-        viewModelScope.launch {
-            try {
-                BudgetRepository.syncBudgets(budgetsList)
-            } catch (e: Exception) {
-                SafeDiagnosticLogger.record(DiagnosticCategory.VIEW_MODEL_OPERATION_FAILED)
-            }
-        }
-    }
+    private fun copy(submitting: Boolean = mutable.value.submitting, notice: String? = mutable.value.notice) = BusinessUiState(mutable.value.transactions, mutable.value.budgets, mutable.value.categories, mutable.value.categoryState, notice, submitting)
+    class Factory(private val runtime: PersonalBookRuntime) : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T { require(modelClass == MainViewModel::class.java); return MainViewModel(runtime) as T } }
 }
-

@@ -58,6 +58,17 @@ internal class AppContainer(
 
     val authState: StateFlow<AuthState> = authCoordinator.state
 
+    suspend fun personalBookRuntime(): PersonalBookRuntime = authCoordinator.withAuthenticatedComponent { component ->
+        val expected = tokenCoordinator.authorizationSnapshot()?.canonicalUserId
+            ?: throw IllegalStateException("AUTHENTICATED_IDENTITY_UNAVAILABLE")
+        check(component.ownerMatches(expected) && component.databaseHandle().userId == expected) {
+            "AUTHENTICATED_IDENTITY_MISMATCH"
+        }
+        component.personalBookRuntime(clients().businessApi) {
+            tokenCoordinator.authorizationSnapshot()?.canonicalUserId
+        }
+    }
+
     fun authUiDependencies(): AuthUiDependencies {
         val apiClients = clients()
         return AuthUiDependencies(
