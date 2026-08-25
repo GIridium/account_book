@@ -377,3 +377,14 @@
 - 验收：两组 Task 16 Compose instrumentation 合计 6/6，更新的 SignedOut 入口测试 1/1，完整 Cutover instrumentation 19/19；完整 JVM 100/100。Debug/Release/test APK 构建成功，Release 未安装。
 - 设备与冻结：`emulator-5554`（`sdk_gphone64_x86_64`、API 35、x86_64）冷启动 COLD 且前台组件精确；登录入口零用户数据库、零自动认证/业务网络，实际 PID 27 行日志禁止模式命中 0。哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime seconds `1785651825`、sidecar 0/0/0 不变；其余测试资源归零。Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
 - 完整证据：`docs/android-auth/evidence/task-16-auth-ui.md`。未修改设计/实施计划、Gradle、Manifest、Room schema 或后端；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 17 未开始。
+
+## 2026-08-25 — Task 17 Transaction 本地 CRUD 与原子 Outbox
+
+- 开始 HEAD：`6871e5fc33da7916cebdc110899e016ac66d84c7`；分支 `feature/android-auth-cutover`；工作区干净、无 upstream，Stable Git 与跨 Task 哨兵门禁通过。
+- 金额与身份：`MoneyCents` 只以 Long cents 保存严格普通十进制，拒绝零、负数、空白、指数、舍入、超过两位小数和溢出；localId、clientTransactionId、operationId、mutationId 职责分离，remoteId 仅为可空远端身份。
+- 原子写入：CREATE/UPDATE/DELETE 在单一 Room transaction 中同时处理实体与 Outbox；双向故障注入均整体回滚。sequence 全库 AUTOINCREMENT 不复用，规范化 target 固定版本/顺序/长度前缀，UPDATE 不降级 CREATE。
+- 删除语义：未尝试的本地 CREATE→DELETE 合并为零实体/零 operation；已尝试 CREATE 保留 DELETE，已同步 DELETE 固化精确 remoteId、version 与 confirmed-synced 证据，不猜测远端身份。
+- 用户边界：Repository 由当前 `UserSessionComponent` 持有，每次操作前后验证组件和 handle；A→B 后 stale component/Repository/DAO fail closed。只允许 `personal`，shared book 写入拒绝；不接旧 Repository、不双写旧库、不联网。
+- TDD 与验收：MoneyCents 定向 3/3，Repository instrumentation 5/5；完整 JVM 103/103，完整 Cutover instrumentation 24/24。Debug/Release/test 构建成功，Release 未安装；正常认证入口保持零用户数据库、零 Category/业务请求，Authenticated 仍只显示 preparing。
+- 冻结：哨兵 SHA-256 `be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355`、40 bytes、mtime seconds `1785651825`、sidecar 0/0/0 不变；其余测试 DB/包装/alias 归零。Stable HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净，package metadata 不变。
+- 完整证据：`docs/android-auth/evidence/task-17-transaction-outbox.md`。未修改设计/实施计划、Gradle、Manifest、资源、Room schema、认证 UI、网络客户端或后端；未连接真实服务/SMTP，未操作 Docker/PostgreSQL/Redis；未 push/merge/rebase/reset/amend；Task 18 未开始。

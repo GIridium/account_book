@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.example.account_book.data.user.entity.TransactionEntity
 import java.util.UUID
 
@@ -17,6 +18,9 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE bookKey = :bookKey ORDER BY occurredAt, localId")
     suspend fun findByBook(bookKey: String): List<TransactionEntity>
+
+    @Update
+    suspend fun update(transaction: TransactionEntity): Int
 
     @Query("DELETE FROM transactions WHERE localId = :localId")
     suspend fun deleteByLocalId(localId: UUID): Int
