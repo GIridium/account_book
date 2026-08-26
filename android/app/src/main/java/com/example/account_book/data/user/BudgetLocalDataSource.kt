@@ -6,6 +6,7 @@ import com.example.account_book.domain.budget.BudgetChange
 import com.example.account_book.domain.budget.BudgetDraft
 import com.example.account_book.sync.NormalizedBudgetTarget
 import com.example.account_book.sync.OutboxWriter
+import com.example.account_book.sync.OutboxDeleteResult
 import java.util.UUID
 
 internal interface BudgetWriteObserver { fun afterEntityWrite() = Unit; fun afterOutboxWrite() = Unit
@@ -26,30 +27,26 @@ internal class BudgetLocalDataSource(private val uuidFactory: () -> UUID, privat
         validate(db, change.bookKey, change.categoryCode)
         val current = db.budgets().find(change.bookKey, change.categoryCode) ?: throw IllegalStateException("BUDGET_NOT_FOUND")
         check(current.serverVersion == expectedVersion && current.syncState != UserSyncState.PENDING_DELETE) { "BUDGET_VERSION_MISMATCH" }
-        val ops = db.syncOperations().findForEntity(SyncEntityType.BUDGET, key(change.bookKey, change.categoryCode), change.bookKey)
-        val merge = ops.lastOrNull()?.takeIf { it.attemptState == SyncAttemptState.NEVER_ATTEMPTED && ((current.syncState == UserSyncState.PENDING_CREATE && it.operationType == SyncOperationType.CREATE) || (current.syncState == UserSyncState.PENDING_UPDATE && it.operationType == SyncOperationType.UPDATE)) }
-        val operationId = merge?.operationId ?: uuidFactory(); val mutationId = merge?.mutationId ?: uuidFactory()
-        val updated = current.copy(limitCents = change.limitCents, lastMutationId = mutationId, syncState = if (current.syncState == UserSyncState.PENDING_CREATE) UserSyncState.PENDING_CREATE else UserSyncState.PENDING_UPDATE)
-        check(db.budgets().update(updated) == 1); observer.afterEntityWrite()
-        val outbox = OutboxWriter(db.syncOperations()); val target = NormalizedBudgetTarget.state(change.bookKey, change.categoryCode, change.limitCents)
-        if (merge != null) outbox.replaceTarget(merge, target) else outbox.appendBudget(change.bookKey, change.categoryCode, SyncOperationType.UPDATE, operationId, mutationId, target, expectedVersion)
-        observer.afterOutboxWrite(); updated
+        val outbox = OutboxWriter(db.syncOperations())
+        val operation = outbox.updateBudget(change.bookKey, change.categoryCode, current.syncState, NormalizedBudgetTarget.state(change.bookKey, change.categoryCode, change.limitCents), expectedVersion, uuidFactory)
+        observer.afterOutboxWrite()
+        val updated = current.copy(limitCents = change.limitCents, lastMutationId = operation.mutationId, syncState = if (current.syncState == UserSyncState.PENDING_CREATE) UserSyncState.PENDING_CREATE else UserSyncState.PENDING_UPDATE)
+        check(db.budgets().update(updated) == 1); observer.afterEntityWrite(); updated
     }
 
     suspend fun delete(db: UserDatabase, bookKey: String, categoryCode: String, expectedVersion: Long) = db.withTransaction {
         validateBook(bookKey)
         val current = db.budgets().find(bookKey, categoryCode) ?: throw IllegalStateException("BUDGET_NOT_FOUND")
         check(current.serverVersion == expectedVersion && current.syncState != UserSyncState.PENDING_DELETE) { "BUDGET_VERSION_MISMATCH" }
-        val ops = db.syncOperations().findForEntity(SyncEntityType.BUDGET, key(bookKey, categoryCode), bookKey)
-        val collapse = ops.singleOrNull()?.takeIf { current.serverVersion == 0L && current.syncState == UserSyncState.PENDING_CREATE && it.operationType == SyncOperationType.CREATE && it.attemptState == SyncAttemptState.NEVER_ATTEMPTED }
         val outbox = OutboxWriter(db.syncOperations())
-        if (collapse != null) { outbox.delete(collapse); observer.afterOutboxWrite(); check(db.budgets().delete(bookKey, categoryCode) == 1); observer.afterEntityWrite(); return@withTransaction }
-        val operationId = uuidFactory(); val mutationId = uuidFactory(); val confirmed = current.serverVersion > 0L
-        outbox.appendBudget(bookKey, categoryCode, SyncOperationType.DELETE, operationId, mutationId, NormalizedBudgetTarget.delete(bookKey, categoryCode, confirmed), expectedVersion, confirmed)
-        observer.afterOutboxWrite(); check(db.budgets().update(current.copy(lastMutationId = mutationId, syncState = UserSyncState.PENDING_DELETE)) == 1); observer.afterEntityWrite()
+        val confirmed = current.serverVersion > 0L
+        val result = outbox.deleteBudget(bookKey, categoryCode, current.syncState, uuidFactory, NormalizedBudgetTarget.delete(bookKey, categoryCode, confirmed), expectedVersion, confirmed)
+        observer.afterOutboxWrite()
+        if (result == OutboxDeleteResult.CollapseLocalCreate) { check(db.budgets().delete(bookKey, categoryCode) == 1); observer.afterEntityWrite(); return@withTransaction }
+        val deleteOperation = (result as OutboxDeleteResult.Operation).operation
+        check(db.budgets().update(current.copy(lastMutationId = deleteOperation.mutationId, syncState = UserSyncState.PENDING_DELETE)) == 1); observer.afterEntityWrite()
     }
 
     private suspend fun validate(db: UserDatabase, bookKey: String, code: String) { validateBook(bookKey); val category = db.categories().findByCode(code) ?: error("CATEGORY_NOT_FOUND"); check(category.isActive) { "CATEGORY_INACTIVE" } }
     private fun validateBook(bookKey: String) { check(bookKey == UserDatabaseSchema.PERSONAL_BOOK_KEY) { "PERSONAL_BOOK_REQUIRED" } }
-    private fun key(bookKey: String, code: String) = "$bookKey|$code"
 }

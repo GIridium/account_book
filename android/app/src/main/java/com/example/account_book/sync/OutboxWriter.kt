@@ -7,6 +7,7 @@ import com.example.account_book.data.user.SyncOperationType
 import com.example.account_book.data.user.dao.SyncOperationDao
 import com.example.account_book.data.user.entity.SyncOperationEntity
 import com.example.account_book.data.user.entity.TransactionEntity
+import com.example.account_book.data.user.UserSyncState
 import java.util.UUID
 
 internal class OutboxWriter(
@@ -71,12 +72,140 @@ internal class OutboxWriter(
         return operation.copy(sequence = sequence)
     }
 
-    suspend fun replaceTarget(operation: SyncOperationEntity, target: String) {
-        check(operation.attemptState == SyncAttemptState.NEVER_ATTEMPTED) { "OUTBOX_ALREADY_ATTEMPTED" }
-        check(operations.update(operation.copy(normalizedTargetState = target)) == 1) { "OUTBOX_UPDATE_FAILED" }
+    suspend fun updateTransaction(
+        entity: TransactionEntity,
+        target: String,
+        expectedVersion: Long,
+        uuidFactory: () -> UUID,
+    ): SyncOperationEntity {
+        val entityOperations = operations.findForEntity(
+            SyncEntityType.TRANSACTION,
+            entity.localId.toString(),
+            entity.bookKey,
+        )
+        return OutboxCoalescer(operations).mergeUpdate(entity.syncState, entityOperations, target)
+            ?: append(
+                entity = entity,
+                operationType = SyncOperationType.UPDATE,
+                operationId = uuidFactory(),
+                mutationId = uuidFactory(),
+                normalizedTargetState = target,
+                expectedVersion = expectedVersion,
+            )
     }
 
-    suspend fun delete(operation: SyncOperationEntity) {
-        check(operations.deleteByOperationId(operation.operationId) == 1) { "OUTBOX_DELETE_FAILED" }
+    suspend fun updateBudget(
+        bookKey: String,
+        categoryCode: String,
+        currentState: UserSyncState,
+        target: String,
+        expectedVersion: Long,
+        uuidFactory: () -> UUID,
+    ): SyncOperationEntity {
+        val entityOperations = operations.findForEntity(
+            SyncEntityType.BUDGET,
+            budgetEntityId(bookKey, categoryCode),
+            bookKey,
+        )
+        return OutboxCoalescer(operations).mergeUpdate(currentState, entityOperations, target)
+            ?: appendBudget(
+                bookKey = bookKey,
+                categoryCode = categoryCode,
+                operationType = SyncOperationType.UPDATE,
+                operationId = uuidFactory(),
+                mutationId = uuidFactory(),
+                normalizedTargetState = target,
+                expectedVersion = expectedVersion,
+            )
+    }
+
+    suspend fun deleteTransaction(
+        entity: TransactionEntity,
+        uuidFactory: () -> UUID,
+        target: String,
+        expectedVersion: Long,
+        confirmedSynced: Boolean,
+        remoteIdEvidence: Long?,
+    ): OutboxDeleteResult {
+        val entityOperations = operations.findForEntity(
+            SyncEntityType.TRANSACTION,
+            entity.localId.toString(),
+            entity.bookKey,
+        )
+        return when (
+            val merge = OutboxCoalescer(operations).mergeDelete(
+                currentState = entity.syncState,
+                entityOperations = entityOperations,
+                mutationIdFactory = uuidFactory,
+                target = target,
+                confirmedSynced = confirmedSynced,
+                remoteIdEvidence = remoteIdEvidence,
+            )
+        ) {
+            OutboxDeleteMerge.CollapseLocalCreate -> OutboxDeleteResult.CollapseLocalCreate
+            OutboxDeleteMerge.Append -> OutboxDeleteResult.Operation(
+                append(
+                    entity = entity,
+                    operationType = SyncOperationType.DELETE,
+                    operationId = uuidFactory(),
+                    mutationId = uuidFactory(),
+                    normalizedTargetState = target,
+                    expectedVersion = expectedVersion,
+                    deleteWasConfirmedSynced = confirmedSynced,
+                    deleteRemoteIdEvidence = remoteIdEvidence,
+                ),
+            )
+            is OutboxDeleteMerge.Operation -> OutboxDeleteResult.Operation(merge.operation)
+        }
+    }
+
+    suspend fun deleteBudget(
+        bookKey: String,
+        categoryCode: String,
+        currentState: UserSyncState,
+        uuidFactory: () -> UUID,
+        target: String,
+        expectedVersion: Long,
+        confirmedSynced: Boolean,
+    ): OutboxDeleteResult {
+        val entityOperations = operations.findForEntity(
+            SyncEntityType.BUDGET,
+            budgetEntityId(bookKey, categoryCode),
+            bookKey,
+        )
+        return when (
+            val merge = OutboxCoalescer(operations).mergeDelete(
+                currentState = currentState,
+                entityOperations = entityOperations,
+                mutationIdFactory = uuidFactory,
+                target = target,
+                confirmedSynced = confirmedSynced,
+                remoteIdEvidence = null,
+            )
+        ) {
+            OutboxDeleteMerge.CollapseLocalCreate -> OutboxDeleteResult.CollapseLocalCreate
+            OutboxDeleteMerge.Append -> OutboxDeleteResult.Operation(
+                appendBudget(
+                    bookKey = bookKey,
+                    categoryCode = categoryCode,
+                    operationType = SyncOperationType.DELETE,
+                    operationId = uuidFactory(),
+                    mutationId = uuidFactory(),
+                    normalizedTargetState = target,
+                    expectedVersion = expectedVersion,
+                    deleteWasConfirmedSynced = confirmedSynced,
+                ),
+            )
+            is OutboxDeleteMerge.Operation -> OutboxDeleteResult.Operation(merge.operation)
+        }
+    }
+
+    private fun budgetEntityId(bookKey: String, categoryCode: String): String = "$bookKey|$categoryCode"
+}
+
+internal sealed interface OutboxDeleteResult {
+    data object CollapseLocalCreate : OutboxDeleteResult
+    class Operation(val operation: SyncOperationEntity) : OutboxDeleteResult {
+        override fun toString(): String = "OutboxDeleteResult.Operation(redacted)"
     }
 }

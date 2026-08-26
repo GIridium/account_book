@@ -6,6 +6,7 @@ import com.example.account_book.domain.transaction.NewTransaction
 import com.example.account_book.domain.transaction.TransactionChange
 import com.example.account_book.sync.NormalizedTransactionTarget
 import com.example.account_book.sync.OutboxWriter
+import com.example.account_book.sync.OutboxDeleteResult
 import java.util.UUID
 
 internal interface TransactionWriteObserver {
@@ -73,18 +74,14 @@ internal class TransactionLocalDataSource(
         check(current.syncState != UserSyncState.PENDING_DELETE) { "TRANSACTION_PENDING_DELETE" }
         validateCategory(database, change.categoryCode, change.type)
         val target = NormalizedTransactionTarget.update(change)
-        val entityOperations = database.syncOperations().findForEntity(
-            SyncEntityType.TRANSACTION,
-            current.localId.toString(),
-            current.bookKey,
+        val outbox = OutboxWriter(database.syncOperations())
+        val operation = outbox.updateTransaction(
+            entity = current,
+            target = target,
+            expectedVersion = expectedVersion,
+            uuidFactory = uuidFactory,
         )
-        val mergeable = entityOperations.lastOrNull()?.takeIf {
-            it.attemptState == SyncAttemptState.NEVER_ATTEMPTED &&
-                ((current.syncState == UserSyncState.PENDING_CREATE && it.operationType == SyncOperationType.CREATE) ||
-                    (current.syncState == UserSyncState.PENDING_UPDATE && it.operationType == SyncOperationType.UPDATE))
-        }
-        val operationId = if (mergeable == null) uuidFactory() else mergeable.operationId
-        val mutationId = if (mergeable == null) uuidFactory() else mergeable.mutationId
+        observer.afterOutboxWrite()
         val updated = current.copy(
             amountCents = change.amount.cents,
             categoryCode = change.categoryCode,
@@ -92,7 +89,7 @@ internal class TransactionLocalDataSource(
             remark = NormalizedTransactionTarget.normalizeOptional(change.remark),
             merchant = NormalizedTransactionTarget.normalizeOptional(change.merchant),
             occurredAt = change.occurredOn.toEpochDay(),
-            lastMutationId = mutationId,
+            lastMutationId = operation.mutationId,
             syncState = if (current.syncState == UserSyncState.PENDING_CREATE) {
                 UserSyncState.PENDING_CREATE
             } else {
@@ -101,20 +98,6 @@ internal class TransactionLocalDataSource(
         )
         check(database.transactions().update(updated) == 1) { "TRANSACTION_UPDATE_FAILED" }
         observer.afterEntityWrite()
-        val outbox = OutboxWriter(database.syncOperations())
-        if (mergeable != null) {
-            outbox.replaceTarget(mergeable, target)
-        } else {
-            outbox.append(
-                entity = updated,
-                operationType = SyncOperationType.UPDATE,
-                operationId = operationId,
-                mutationId = mutationId,
-                normalizedTargetState = target,
-                expectedVersion = expectedVersion,
-            )
-        }
-        observer.afterOutboxWrite()
         updated
     }
 
@@ -124,44 +107,26 @@ internal class TransactionLocalDataSource(
         validatePersonalBook(current.bookKey)
         check(current.serverVersion == expectedVersion) { "TRANSACTION_VERSION_MISMATCH" }
         check(current.syncState != UserSyncState.PENDING_DELETE) { "TRANSACTION_PENDING_DELETE" }
-        val operations = database.syncOperations().findForEntity(
-            SyncEntityType.TRANSACTION,
-            current.localId.toString(),
-            current.bookKey,
-        )
-        val collapsibleCreate = operations.singleOrNull()?.takeIf {
-            current.remoteId == null &&
-                current.serverVersion == 0L &&
-                current.syncState == UserSyncState.PENDING_CREATE &&
-                it.operationType == SyncOperationType.CREATE &&
-                it.attemptState == SyncAttemptState.NEVER_ATTEMPTED
-        }
         val outbox = OutboxWriter(database.syncOperations())
-        if (collapsibleCreate != null) {
-            outbox.delete(collapsibleCreate)
-            observer.afterOutboxWrite()
+        val confirmedSynced = current.remoteId != null && current.serverVersion > 0L
+        val result = outbox.deleteTransaction(
+            entity = current,
+            uuidFactory = uuidFactory,
+            target = NormalizedTransactionTarget.delete(current, confirmedSynced),
+            expectedVersion = expectedVersion,
+            confirmedSynced = confirmedSynced,
+            remoteIdEvidence = current.remoteId?.takeIf { confirmedSynced },
+        )
+        observer.afterOutboxWrite()
+        if (result == OutboxDeleteResult.CollapseLocalCreate) {
             check(database.transactions().deleteByLocalId(localId) == 1) { "TRANSACTION_DELETE_FAILED" }
             observer.afterEntityWrite()
             return@withTransaction
         }
-
-        val operationId = uuidFactory()
-        val mutationId = uuidFactory()
-        val confirmedSynced = current.remoteId != null && current.serverVersion > 0L
-        outbox.append(
-            entity = current,
-            operationType = SyncOperationType.DELETE,
-            operationId = operationId,
-            mutationId = mutationId,
-            normalizedTargetState = NormalizedTransactionTarget.delete(current, confirmedSynced),
-            expectedVersion = expectedVersion,
-            deleteWasConfirmedSynced = confirmedSynced,
-            deleteRemoteIdEvidence = current.remoteId?.takeIf { confirmedSynced },
-        )
-        observer.afterOutboxWrite()
+        val deleteOperation = (result as OutboxDeleteResult.Operation).operation
         check(
             database.transactions().update(
-                current.copy(lastMutationId = mutationId, syncState = UserSyncState.PENDING_DELETE),
+                current.copy(lastMutationId = deleteOperation.mutationId, syncState = UserSyncState.PENDING_DELETE),
             ) == 1,
         ) { "TRANSACTION_DELETE_FAILED" }
         observer.afterEntityWrite()

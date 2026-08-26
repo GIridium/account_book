@@ -399,3 +399,15 @@
 - 终局删除后误执行了一次额外完整 instrumentation：测试初始化在 Cutover 沙箱重建相同 SHA、40-byte 哨兵但产生新 mtime；29 项中 23 项通过，6 个失败均为固定 `1785651825805` mtime 门禁，未发现生产路径读取、打开或改写旧数据库。未修改测试基线或伪造时间。
 - 再次精确核对 Cutover 包、UID 数据目录与 Stable 隔离后，按批准流程删除误重建哨兵及显式 sidecar；最终 Cutover 数据库、sidecar及其他测试资源为零。终局后不再运行 instrumentation；Task 19 必须先调整已退役跨 Task 哨兵的测试生命周期。
 - 完整证据：`docs/android-auth/evidence/task-18-business-cutover.md`。未实现远端同步/冲突解决，未操作后端或外部基础设施；Task 19 未开始。
+
+## 2026-08-26 — Task 19 Outbox 合并、冻结、顺序与失败隔离
+
+- 开始 HEAD：`22691eeee18e1d1616c41d3bf308133cb5ea1f19`；分支 `feature/android-auth-cutover`；工作区干净、无 upstream，Stable Git 与 Task 18 哨兵退役门禁通过。
+- 合并：正式 `OutboxCoalescer` 统一 Transaction/Budget 未尝试操作；CREATE+UPDATE、连续 UPDATE 保留最早身份与版本，CREATE+DELETE 原子折叠，UPDATE+DELETE 使用新 mutationId 转 DELETE。attempted CREATE/UPDATE 内容冻结，后续 DELETE 使用新 sequence。
+- 调度：Room transaction 中按同实体 sequence 选择并在尝试前原子标记 `MAY_HAVE_BEEN_SENT`；20 并发重复领取只有一个成功。retry 只更新计数、到期时间和安全分类；整数千分比随机源提供有界指数退避/抖动，无固定 sleep。
+- 隔离：冲突/永久失败只阻塞同一实体；其他 Transaction/Budget 继续。A/B、stale component/repository/dispatcher fail closed；未实现网络 Push/Pull、自动 expectedVersion 提升、静默冲突解决或无证据 operation 删除。
+- TDD 与验收：Task 19 JVM 3/3、完整 JVM 111/111；新合并/冻结 instrumentation 4/4，加强回归与哨兵生命周期定向 12/12；完整 Cutover instrumentation 连续两轮均 33/33。Debug/Release/test 构建成功，Release 未安装。
+- Schema：Room version 1 和导出 JSON SHA-256 `0a8c647da9eeb8bf6453766afebe68cafea94eb3cabbffdb97325d25aea5140b` 不变，Transaction/Budget 共用 AUTOINCREMENT sequence。
+- 哨兵退役：正常启动和完整测试不再创建 `account_book_db`；Detector 单测只在 Cutover 沙箱 try/finally 临时创建、验证并删除 marker。两轮前后数据库、sidecar、临时 marker、包装材料、临时文件和 test alias 均归零。
+- Stable：包 metadata 不变；Git 分支 `feature/android-auth`，HEAD/ref 均保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。未连接真实服务或操作外部基础设施。
+- 完整证据：`docs/android-auth/evidence/task-19-ordered-frozen-outbox.md`。未 push/merge/amend；Task 20 未开始。

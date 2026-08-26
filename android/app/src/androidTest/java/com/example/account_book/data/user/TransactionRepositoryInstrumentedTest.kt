@@ -86,7 +86,15 @@ class TransactionRepositoryInstrumentedTest {
         assertEquals(createOperation.operationId, mergedOperation.operationId)
         assertEquals(createOperation.mutationId, mergedOperation.mutationId)
         assertEquals(createOperation.sequence, mergedOperation.sequence)
+        assertEquals(createOperation.expectedVersion, mergedOperation.expectedVersion)
+        assertEquals(SyncOperationType.CREATE, mergedOperation.operationType)
         assertNotEquals(createOperation.normalizedTargetState, mergedOperation.normalizedTargetState)
+        fixture.repository.update(created.localId, 0L, change("20.06"))
+        val twiceMergedCreate = fixture.database.syncOperations().findByBook(PERSONAL).single()
+        assertEquals(mergedOperation.operationId, twiceMergedCreate.operationId)
+        assertEquals(mergedOperation.mutationId, twiceMergedCreate.mutationId)
+        assertEquals(mergedOperation.sequence, twiceMergedCreate.sequence)
+        assertNotEquals(mergedOperation.normalizedTargetState, twiceMergedCreate.normalizedTargetState)
 
         fixture.database.transactions().update(
             requireNotNull(fixture.database.transactions().findByLocalId(created.localId)).copy(
@@ -116,7 +124,7 @@ class TransactionRepositoryInstrumentedTest {
     fun deleteCollapsesNeverAttemptedCreateAndPreservesAttemptedOrSyncedEvidence() = runBlocking {
         val fixture = fixture(
             USER_B,
-            ids(181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196),
+            ids(181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198),
         )
         val localOnly = fixture.repository.create(draft("1.00"))
         fixture.repository.delete(localOnly.localId, 0L)
@@ -128,11 +136,27 @@ class TransactionRepositoryInstrumentedTest {
         fixture.database.syncOperations().update(
             attemptedCreate.copy(attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT),
         )
+        fixture.repository.update(attempted.localId, 0L, change("2.50"))
+        val attemptedBeforeSecondUpdate = fixture.database.syncOperations().findByBook(PERSONAL)
+        fixture.repository.update(attempted.localId, 0L, change("2.75"))
+        val attemptedAfterSecondUpdate = fixture.database.syncOperations().findByBook(PERSONAL)
+        assertEquals(2, attemptedAfterSecondUpdate.size)
+        assertEquals(attemptedBeforeSecondUpdate.first(), attemptedAfterSecondUpdate.first())
+        assertEquals(attemptedBeforeSecondUpdate.last().operationId, attemptedAfterSecondUpdate.last().operationId)
+        assertEquals(attemptedBeforeSecondUpdate.last().mutationId, attemptedAfterSecondUpdate.last().mutationId)
+        assertNotEquals(
+            attemptedBeforeSecondUpdate.last().normalizedTargetState,
+            attemptedAfterSecondUpdate.last().normalizedTargetState,
+        )
         fixture.repository.delete(attempted.localId, 0L)
         val attemptedEntity = requireNotNull(fixture.database.transactions().findByLocalId(attempted.localId))
         val attemptedOperations = fixture.database.syncOperations().findByBook(PERSONAL)
         assertEquals(UserSyncState.PENDING_DELETE, attemptedEntity.syncState)
-        assertEquals(listOf(SyncOperationType.CREATE, SyncOperationType.DELETE), attemptedOperations.map { it.operationType })
+        assertEquals(
+            listOf(SyncOperationType.CREATE, SyncOperationType.UPDATE, SyncOperationType.DELETE),
+            attemptedOperations.map { it.operationType },
+        )
+        assertEquals(attemptedCreate.copy(attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT), attemptedOperations.first())
         assertFalse(attemptedOperations.last().deleteWasConfirmedSynced)
         assertNull(attemptedOperations.last().deleteRemoteIdEvidence)
 

@@ -37,26 +37,21 @@ class UserDatabaseLifecycleInstrumentedTest {
     private val context: Context = instrumentation.targetContext
     private val users = linkedSetOf<String>()
     private var runtime: UserDatabaseInstrumentationRuntime? = null
-    private lateinit var sentinelBefore: Snapshot
-
     @Before
-    fun proveTask12StartsWithOnlyThePersistentSentinel() {
+    fun proveTask19StartsWithoutRetiredLegacyMarker() {
         assertEquals(CUTOVER_PACKAGE, context.packageName)
         assertNoTask12Resources()
-        sentinelBefore = sentinelSnapshot()
-        assertExpectedSentinel(sentinelBefore)
+        assertRetiredLegacyDatabaseAbsent()
         drainShellCommand("logcat -c")
     }
 
     @After
-    fun removeOnlyRegisteredTask12ResourcesAndRecheckSentinel() = runBlocking {
+    fun removeOnlyRegisteredTask12ResourcesAndRecheckRetiredMarker() = runBlocking {
         runtime?.clearInstrumentationResources(users)
         runtime = null
         users.clear()
         assertNoTask12Resources()
-        val sentinelAfter = sentinelSnapshot()
-        assertEquals(sentinelBefore, sentinelAfter)
-        assertExpectedSentinel(sentinelAfter)
+        assertRetiredLegacyDatabaseAbsent()
     }
 
     @Test
@@ -312,21 +307,13 @@ class UserDatabaseLifecycleInstrumentedTest {
             .sorted()
     }
 
-    private fun sentinelSnapshot(): Snapshot {
-        val sentinel = context.getDatabasePath(LEGACY_DATABASE_NAME)
-        assertTrue(sentinel.isFile)
-        return Snapshot(sha256(sentinel), sentinel.length(), sentinel.lastModified(), sidecarCount(sentinel))
+    private fun assertRetiredLegacyDatabaseAbsent() {
+        val retiredDatabase = context.getDatabasePath(LEGACY_DATABASE_NAME)
+        assertFalse(retiredDatabase.exists())
+        listOf("-wal", "-shm", "-journal").forEach { suffix ->
+            assertFalse(File(retiredDatabase.path + suffix).exists())
+        }
     }
-
-    private fun assertExpectedSentinel(snapshot: Snapshot) {
-        assertEquals(EXPECTED_SENTINEL_SHA256, snapshot.sha256.joinToString("") { "%02x".format(it.toInt() and 0xff) })
-        assertEquals(40L, snapshot.length)
-        assertEquals(EXPECTED_SENTINEL_MTIME, snapshot.lastModified)
-        assertEquals(0, snapshot.sidecars)
-    }
-
-    private fun sidecarCount(file: File): Int =
-        listOf("-wal", "-shm", "-journal").count { File(file.path + it).exists() }
 
     private suspend fun captureSuspendFailure(block: suspend () -> Unit): Throwable? = try {
         block()
@@ -351,19 +338,6 @@ class UserDatabaseLifecycleInstrumentedTest {
         return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
     }
 
-    private data class Snapshot(
-        val sha256: ByteArray,
-        val length: Long,
-        val lastModified: Long,
-        val sidecars: Int,
-    ) {
-        override fun equals(other: Any?): Boolean = other is Snapshot &&
-            sha256.contentEquals(other.sha256) && length == other.length &&
-            lastModified == other.lastModified && sidecars == other.sidecars
-
-        override fun hashCode(): Int = sha256.contentHashCode()
-    }
-
     companion object {
         private const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         private const val INSTALLATION_ID = "abcdefab-cdef-4abc-8def-abcdefabc120"
@@ -377,8 +351,6 @@ class UserDatabaseLifecycleInstrumentedTest {
         private const val USER_H = "abcdefab-cdef-4abc-8def-abcdefabc128"
         private const val USER_I = "abcdefab-cdef-4abc-8def-abcdefabc129"
         private const val LEGACY_DATABASE_NAME = "account_book_db"
-        private const val EXPECTED_SENTINEL_SHA256 = "be1f63903d54638db8b4d9efeda58bdd7fc98bc705e528697ba0a76376dc2355"
-        private const val EXPECTED_SENTINEL_MTIME = 1785651825805L
         private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
     }
 }

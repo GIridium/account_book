@@ -6,15 +6,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.account_book.MainActivity
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class LegacyDatabaseSentinelInstrumentedTest {
@@ -22,28 +19,15 @@ class LegacyDatabaseSentinelInstrumentedTest {
     private val context = instrumentation.targetContext
 
     @Test
-    fun maintenanceLaunchLeavesThePersistentLegacyDatabaseSentinelUntouched() {
+    fun maintenanceLaunchKeepsRetiredLegacyDatabaseAbsent() {
         assertEquals(CUTOVER_PACKAGE, context.packageName)
-        val sentinel = context.getDatabasePath(LEGACY_DATABASE_NAME)
-        assertEquals(context.getDatabasePath("probe").parentFile?.canonicalFile, sentinel.parentFile?.canonicalFile)
-        if (!sentinel.exists()) {
-            val databaseDirectory = requireNotNull(sentinel.parentFile)
-            assertTrue(
-                "Unable to create the Cutover databases directory",
-                databaseDirectory.isDirectory || databaseDirectory.mkdirs(),
-            )
-            FileOutputStream(sentinel, false).use { output ->
-                output.write(SENTINEL_BYTES)
-                output.flush()
-                output.fd.sync()
-            }
-        }
-
-        assertTrue("Cutover sentinel must be a regular file", sentinel.isFile)
-        assertArrayEquals(EXPECTED_SENTINEL_SHA256, sha256(sentinel))
-        assertEquals(SENTINEL_BYTES.size.toLong(), sentinel.length())
-        assertNoSidecars(sentinel)
-        val before = Snapshot.capture(sentinel)
+        val retiredDatabase = context.getDatabasePath(LEGACY_DATABASE_NAME)
+        assertEquals(
+            context.getDatabasePath("probe").parentFile?.canonicalFile,
+            retiredDatabase.parentFile?.canonicalFile,
+        )
+        assertRetiredDatabaseAbsent(retiredDatabase)
+        val databasesBefore = databaseDirectorySnapshot()
         val uid = context.applicationInfo.uid
         val txBefore = TrafficStats.getUidTxBytes(uid)
         val rxBefore = TrafficStats.getUidRxBytes(uid)
@@ -56,9 +40,8 @@ class LegacyDatabaseSentinelInstrumentedTest {
             instrumentation.waitForIdleSync()
         }
 
-        val after = Snapshot.capture(sentinel)
-        assertEquals(before, after)
-        assertNoSidecars(sentinel)
+        assertRetiredDatabaseAbsent(retiredDatabase)
+        assertEquals(databasesBefore, databaseDirectorySnapshot())
         val txAfter = TrafficStats.getUidTxBytes(uid)
         val rxAfter = TrafficStats.getUidRxBytes(uid)
         if (txBefore >= 0 && txAfter >= 0) assertEquals("Maintenance entry emitted network bytes", txBefore, txAfter)
@@ -67,8 +50,7 @@ class LegacyDatabaseSentinelInstrumentedTest {
         assertTrue("Activity PID was not observed", activityPid > 0)
         val logcat = drainShellCommand("logcat -d -v brief --pid=$activityPid")
         listOf(
-            sentinel.absolutePath,
-            SENTINEL_BYTES.toString(Charsets.UTF_8),
+            retiredDatabase.absolutePath,
             "Authorization:",
             "Bearer ",
             "refresh_token",
@@ -76,50 +58,27 @@ class LegacyDatabaseSentinelInstrumentedTest {
             "SQLite",
             "SQLCipher",
         ).forEach { forbidden ->
-            assertFalse("Maintenance entry leaked a controlled sensitive value", logcat.contains(forbidden, ignoreCase = true))
+            assertFalse("Maintenance entry leaked a controlled sensitive value", logcat.contains(forbidden, true))
         }
-
-        println(
-            "TASK11A_SENTINEL sha256=${before.sha256Hex} length=${before.length} " +
-                "mtime=${before.lastModified} sidecars=0 unchanged=true",
-        )
     }
 
-    private fun assertNoSidecars(sentinel: File) {
+    private fun assertRetiredDatabaseAbsent(database: File) {
+        assertFalse("Retired legacy database was recreated", database.exists())
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
-            assertFalse("Legacy sentinel sidecar exists: $suffix", File(sentinel.path + suffix).exists())
+            assertFalse("Retired legacy sidecar exists: $suffix", File(database.path + suffix).exists())
         }
     }
 
-    private fun sha256(file: File): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+    private fun databaseDirectorySnapshot(): List<String> =
+        context.getDatabasePath("probe").parentFile?.listFiles().orEmpty().map(File::getName).sorted()
 
     private fun drainShellCommand(command: String): String {
-        val descriptor: ParcelFileDescriptor = instrumentation.uiAutomation.executeShellCommand(command)
+        val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
         return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
     }
 
-    private data class Snapshot(
-        val sha256Hex: String,
-        val length: Long,
-        val lastModified: Long,
-    ) {
-        companion object {
-            fun capture(file: File): Snapshot {
-                val hash = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-                return Snapshot(
-                    sha256Hex = hash.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) },
-                    length = file.length(),
-                    lastModified = file.lastModified(),
-                )
-            }
-        }
-    }
-
-    companion object {
-        private const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
-        private const val LEGACY_DATABASE_NAME = "account_book_db"
-        private val SENTINEL_BYTES = "account-book-cutover-legacy-sentinel-v1\n".toByteArray(Charsets.UTF_8)
-        private val EXPECTED_SENTINEL_SHA256 = MessageDigest.getInstance("SHA-256").digest(SENTINEL_BYTES)
+    private companion object {
+        const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
+        const val LEGACY_DATABASE_NAME = "account_book_db"
     }
 }
