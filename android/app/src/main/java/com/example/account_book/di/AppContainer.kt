@@ -10,6 +10,7 @@ import com.example.account_book.auth.AndroidConnectivityObserver
 import com.example.account_book.auth.AuthCoordinator
 import com.example.account_book.auth.AuthState
 import com.example.account_book.auth.BootstrapCoordinator
+import com.example.account_book.auth.LogoutCoordinator
 import com.example.account_book.auth.TokenCoordinator
 import com.example.account_book.data.user.UserDatabaseManager
 import com.example.account_book.network.client.ApiClientFactory
@@ -64,6 +65,19 @@ internal class AppContainer(
         refreshRecovery = refreshRecovery,
         authCoordinator = authCoordinator,
     )
+    private val logoutCoordinator by lazy {
+        LogoutCoordinator(
+            protectedAuthApi = clients().protectedAuthApi,
+            credentialStore = credentialStore,
+            authCoordinator = authCoordinator,
+            connectivity = connectivityObserver,
+            rebootstrap = bootstrapCoordinator::bootstrap,
+            onLocalSessionClosed = {
+                activeRuntime?.sync?.revoke()
+                activeRuntime = null
+            },
+        )
+    }
 
     val authState: StateFlow<AuthState> = authCoordinator.state
 
@@ -103,8 +117,6 @@ internal class AppContainer(
                 override fun invalidateIfMatches(userId: String, refreshToken: ByteArray): Boolean =
                     credentialStore.invalidateIfMatches(userId, refreshToken)
 
-                override fun clear() = credentialStore.clear()
-
                 override fun toString(): String = "AuthUiCredentialStore(redacted)"
             },
             stateMachine = object : AuthUiStateMachine {
@@ -128,6 +140,7 @@ internal class AppContainer(
 
                 override fun toString(): String = "AuthUiStateMachine(redacted)"
             },
+            logoutCoordinator = logoutCoordinator,
             deviceId = DeviceIdentityStore.create(applicationContext).getOrCreate(),
             deviceName = Build.MODEL.take(MAX_DEVICE_NAME_LENGTH),
         )

@@ -5,6 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.account_book.auth.AccessSession
 import com.example.account_book.auth.AuthState
+import com.example.account_book.auth.AccountActionResult
+import com.example.account_book.auth.LocalAccountRisk
+import com.example.account_book.auth.LocalDataDeletionConfirmation
+import com.example.account_book.auth.LogoutCoordinator
 import com.example.account_book.auth.RecoveryAttempt
 import com.example.account_book.network.api.ProtectedAuthApi
 import com.example.account_book.network.api.PublicAuthApi
@@ -35,6 +39,10 @@ internal class AuthUiState internal constructor(
     val isSubmitting: Boolean = false,
     val showOfflineLogoutDialog: Boolean = false,
     val showOnlineLogoutDialog: Boolean = false,
+    val accountActionOnline: Boolean = false,
+    val accountRisk: LocalAccountRisk = LocalAccountRisk.UNKNOWN,
+    val showLocalDataDeletionDialog: Boolean = false,
+    val deletionNeedsFinalConfirmation: Boolean = false,
 ) {
     fun copy(
         page: SignedOutPage = this.page,
@@ -43,6 +51,10 @@ internal class AuthUiState internal constructor(
         isSubmitting: Boolean = this.isSubmitting,
         showOfflineLogoutDialog: Boolean = this.showOfflineLogoutDialog,
         showOnlineLogoutDialog: Boolean = this.showOnlineLogoutDialog,
+        accountActionOnline: Boolean = this.accountActionOnline,
+        accountRisk: LocalAccountRisk = this.accountRisk,
+        showLocalDataDeletionDialog: Boolean = this.showLocalDataDeletionDialog,
+        deletionNeedsFinalConfirmation: Boolean = this.deletionNeedsFinalConfirmation,
     ): AuthUiState = AuthUiState(
         page,
         pendingEmail,
@@ -50,6 +62,10 @@ internal class AuthUiState internal constructor(
         isSubmitting,
         showOfflineLogoutDialog,
         showOnlineLogoutDialog,
+        accountActionOnline,
+        accountRisk,
+        showLocalDataDeletionDialog,
+        deletionNeedsFinalConfirmation,
     )
 
     override fun toString(): String = "AuthUiState(redacted)"
@@ -58,7 +74,6 @@ internal class AuthUiState internal constructor(
 internal interface AuthUiCredentialStore {
     fun save(userId: String, refreshToken: ByteArray)
     fun invalidateIfMatches(userId: String, refreshToken: ByteArray): Boolean
-    fun clear()
 }
 
 internal interface AuthUiStateMachine {
@@ -80,6 +95,7 @@ internal class AuthUiDependencies(
     val protectedAuthApi: ProtectedAuthApi,
     val credentialStore: AuthUiCredentialStore,
     val stateMachine: AuthUiStateMachine,
+    val logoutCoordinator: LogoutCoordinator? = null,
     val deviceId: String,
     val deviceName: String,
 ) {
@@ -91,6 +107,7 @@ internal class AuthViewModel(
 ) : ViewModel() {
     private val submission = Mutex()
     private val mutableUiState = MutableStateFlow(AuthUiState())
+    private var deletionConfirmation: LocalDataDeletionConfirmation? = null
 
     val uiState: StateFlow<AuthUiState> = mutableUiState.asStateFlow()
     val authState: StateFlow<AuthState> = dependencies.stateMachine.state
@@ -200,32 +217,88 @@ internal class AuthViewModel(
         dependencies.stateMachine.retryBootstrap()
     }
 
-    fun showOfflineLogout() = update(showOfflineLogoutDialog = true, notice = null)
+    fun showOfflineLogout() = launchExclusive {
+        val coordinator = requireNotNull(dependencies.logoutCoordinator) { "ACCOUNT_ACTIONS_UNAVAILABLE" }
+        update(
+            showOfflineLogoutDialog = true,
+            showOnlineLogoutDialog = false,
+            accountActionOnline = false,
+            accountRisk = coordinator.inspectCurrentRisk(),
+            notice = null,
+        )
+    }
 
     fun dismissOfflineLogout() = update(showOfflineLogoutDialog = false)
 
-    fun confirmOfflineLogout() = launchExclusive {
-        dependencies.stateMachine.lockCurrentSession()
-        dependencies.credentialStore.clear()
-        dependencies.stateMachine.signOut()
-        update(page = SignedOutPage.LOGIN, notice = null, showOfflineLogoutDialog = false)
-    }
+    fun confirmOfflineLogout() = localOnlyLogout()
 
-    fun showOnlineLogout() = update(showOnlineLogoutDialog = true, notice = null)
+    fun showOnlineLogout() = launchExclusive {
+        val coordinator = requireNotNull(dependencies.logoutCoordinator) { "ACCOUNT_ACTIONS_UNAVAILABLE" }
+        update(
+            showOnlineLogoutDialog = true,
+            showOfflineLogoutDialog = false,
+            accountActionOnline = coordinator.isOnline(),
+            accountRisk = coordinator.inspectCurrentRisk(),
+            notice = null,
+        )
+    }
 
     fun dismissOnlineLogout() = update(showOnlineLogoutDialog = false)
 
-    fun onlineLogout() = launchExclusive {
-        val response = dependencies.protectedAuthApi.logout()
-        if (response.code() == 204) {
-            dependencies.stateMachine.lockCurrentSession()
-            dependencies.credentialStore.clear()
-            dependencies.stateMachine.signOut()
-            update(page = SignedOutPage.LOGIN, notice = null, showOnlineLogoutDialog = false)
-        } else {
-            fail(response, GENERIC_FAILURE)
-            update(showOnlineLogoutDialog = false)
+    fun onlineLogout() = logoutCurrentDevice()
+
+    fun logoutCurrentDevice() = runAccountAction { it.logoutCurrentDevice() }
+
+    fun logoutAllDevices() = runAccountAction { it.logoutAllDevices() }
+
+    fun lockOffline() = runAccountAction { it.lockOffline() }
+
+    fun localOnlyLogout() = runAccountAction { it.localOnlyLogout() }
+
+    fun showLocalDataDeletion() = launchExclusive {
+        val coordinator = requireNotNull(dependencies.logoutCoordinator) { "ACCOUNT_ACTIONS_UNAVAILABLE" }
+        when (val result = coordinator.prepareLocalDataDeletion()) {
+            is AccountActionResult.DeletionPrepared -> {
+                deletionConfirmation = result.confirmation
+                update(
+                    showLocalDataDeletionDialog = true,
+                    deletionNeedsFinalConfirmation = false,
+                    accountRisk = result.risk,
+                    notice = null,
+                )
+            }
+            else -> applyAccountResult(result)
         }
+    }
+
+    fun requestFinalLocalDataDeletionConfirmation() = update(deletionNeedsFinalConfirmation = true)
+
+    fun dismissLocalDataDeletion() {
+        deletionConfirmation = null
+        update(showLocalDataDeletionDialog = false, deletionNeedsFinalConfirmation = false)
+    }
+
+    fun confirmLocalDataDeletion() = launchExclusive {
+        val coordinator = requireNotNull(dependencies.logoutCoordinator) { "ACCOUNT_ACTIONS_UNAVAILABLE" }
+        val confirmation = deletionConfirmation ?: return@launchExclusive
+        deletionConfirmation = null
+        applyAccountResult(coordinator.confirmLocalDataDeletion(confirmation))
+    }
+
+    private fun runAccountAction(action: suspend (LogoutCoordinator) -> AccountActionResult) = launchExclusive {
+        val coordinator = requireNotNull(dependencies.logoutCoordinator) { "ACCOUNT_ACTIONS_UNAVAILABLE" }
+        applyAccountResult(action(coordinator))
+    }
+
+    private fun applyAccountResult(result: AccountActionResult) {
+        update(
+            page = SignedOutPage.LOGIN,
+            notice = result.notice,
+            showOfflineLogoutDialog = false,
+            showOnlineLogoutDialog = false,
+            showLocalDataDeletionDialog = false,
+            deletionNeedsFinalConfirmation = false,
+        )
     }
 
     internal fun setPendingEmailForTest(email: String) = update(pendingEmail = email)
@@ -325,6 +398,10 @@ internal class AuthViewModel(
         isSubmitting: Boolean = mutableUiState.value.isSubmitting,
         showOfflineLogoutDialog: Boolean = mutableUiState.value.showOfflineLogoutDialog,
         showOnlineLogoutDialog: Boolean = mutableUiState.value.showOnlineLogoutDialog,
+        accountActionOnline: Boolean = mutableUiState.value.accountActionOnline,
+        accountRisk: LocalAccountRisk = mutableUiState.value.accountRisk,
+        showLocalDataDeletionDialog: Boolean = mutableUiState.value.showLocalDataDeletionDialog,
+        deletionNeedsFinalConfirmation: Boolean = mutableUiState.value.deletionNeedsFinalConfirmation,
     ) {
         mutableUiState.value = AuthUiState(
             page,
@@ -333,6 +410,10 @@ internal class AuthViewModel(
             isSubmitting,
             showOfflineLogoutDialog,
             showOnlineLogoutDialog,
+            accountActionOnline,
+            accountRisk,
+            showLocalDataDeletionDialog,
+            deletionNeedsFinalConfirmation,
         )
     }
 

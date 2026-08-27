@@ -104,21 +104,15 @@ class AuthNavigationInstrumentedTest {
     }
 
     @Test
-    fun lockedOfflineIsNotLoginAndOfflineLogoutDisclosureIsExact() {
+    fun lockedOfflineIsNotLoginAndKeepsExplicitOfflineActionsReachable() {
         val fixture = AuthUiFixture(initialState = LockedOffline)
         setRoot(fixture.viewModel)
 
         composeRule.onNodeWithText("应用已离线锁定").assertIsDisplayed()
         composeRule.onAllNodesWithText("登录", substring = false).assertCountEquals(0)
-        composeRule.onNodeWithText("离线退出选项").performClick()
-        composeRule.onNodeWithText("服务端 Session 尚未撤销。").assertIsDisplayed()
-        composeRule.onNodeWithText("未同步的本地数据仍保留在本机数据库中。").assertIsDisplayed()
-        composeRule.onNodeWithText("仅从本机退出").performClick()
-
-        composeRule.waitUntil { fixture.credentials.clearCalls == 1 }
-        assertEquals(SignedOut, fixture.machine.state.value)
+        composeRule.onNodeWithText("离线退出选项").assertIsDisplayed()
         assertEquals(0, fixture.machine.databaseDeleteCalls)
-        assertTrue(fixture.machine.localSignOutCalls == 1)
+        assertTrue(fixture.machine.localSignOutCalls == 0)
     }
 
     private fun setRoot(viewModel: AuthViewModel) {
@@ -186,7 +180,6 @@ internal class FakeAuthUiStateMachine(initialState: AuthState) : AuthUiStateMach
 
 internal class FakeAuthUiCredentialStore : AuthUiCredentialStore {
     var saveCalls = 0
-    var clearCalls = 0
     var invalidationCalls = 0
     var savedOwner: String? = null
 
@@ -198,7 +191,6 @@ internal class FakeAuthUiCredentialStore : AuthUiCredentialStore {
         invalidationCalls += 1
         return true
     }
-    override fun clear() { clearCalls += 1 }
 }
 
 internal open class FakePublicAuthApi : PublicAuthApi {

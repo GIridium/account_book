@@ -20,6 +20,13 @@ internal data class UserDatabaseLocation(
     }
 }
 
+internal class UserDatabaseDeletionTargets internal constructor(
+    val location: UserDatabaseLocation,
+    val databaseFiles: List<File>,
+) {
+    override fun toString(): String = "UserDatabaseDeletionTargets(redacted)"
+}
+
 internal class UserDatabaseFiles(
     databaseDirectory: File,
     wrappedKeyDirectory: File,
@@ -44,6 +51,21 @@ internal class UserDatabaseFiles(
         val keyDirectory = File(wrappedKeyRoot, ownerKey).canonicalFile
         if (databaseFile.parentFile != databaseRoot || keyDirectory.parentFile != wrappedKeyRoot) invalid()
         return UserDatabaseLocation(canonicalUserId, ownerKey, databaseFile, keyDirectory)
+    }
+
+    fun deletionTargets(userId: String): UserDatabaseDeletionTargets {
+        val location = resolve(userId)
+        val main = location.databaseFile
+        val targets = listOf(
+            main,
+            File(main.path + "-wal").canonicalFile,
+            File(main.path + "-shm").canonicalFile,
+            File(main.path + "-journal").canonicalFile,
+        )
+        if (targets.any { it.parentFile != databaseRoot } || location.wrappedKeyDirectory.parentFile != wrappedKeyRoot) {
+            invalid()
+        }
+        return UserDatabaseDeletionTargets(location, targets)
     }
 
     internal fun databaseRootForTest(): File = databaseRoot

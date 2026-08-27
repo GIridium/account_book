@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
                 var runtime by remember { mutableStateOf<PersonalBookRuntime?>(null) }
                 LaunchedEffect(authState) { runtime = if (authState === Authenticated) container.personalBookRuntime() else null }
                 val current = runtime
-                if (authState === Authenticated && current != null) PersonalBookRoot(current, authViewModel::onlineLogout)
+                if (authState === Authenticated && current != null) PersonalBookRoot(current, authViewModel = authViewModel)
                 else AuthStateRoot(authViewModel)
             }
         }

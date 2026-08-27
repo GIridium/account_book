@@ -36,6 +36,7 @@ import com.example.account_book.domain.budget.BudgetCents
 import com.example.account_book.domain.transaction.Transaction
 import com.example.account_book.ui.BudgetEditDialog
 import com.example.account_book.ui.MainViewModel
+import com.example.account_book.ui.auth.AuthViewModel
 import com.example.account_book.ui.sync.ConflictDetailScreen
 import com.example.account_book.ui.sync.ConflictListScreen
 import com.example.account_book.ui.sync.ConflictViewModel
@@ -45,7 +46,11 @@ import com.example.account_book.ui.sync.SyncUiState
 import java.util.UUID
 
 @Composable
-internal fun PersonalBookRoot(runtime: PersonalBookRuntime, onLogout: () -> Unit) {
+internal fun PersonalBookRoot(
+    runtime: PersonalBookRuntime,
+    authViewModel: AuthViewModel? = null,
+    onLogout: () -> Unit = {},
+) {
     val key = remember(runtime) { UUID.randomUUID().toString() }
     val model: MainViewModel = viewModel(key = "main-$key", factory = MainViewModel.Factory(runtime))
     val conflicts: ConflictViewModel = viewModel(
@@ -55,6 +60,12 @@ internal fun PersonalBookRoot(runtime: PersonalBookRuntime, onLogout: () -> Unit
     val state by model.state.collectAsStateWithLifecycle()
     val syncState by model.syncState.collectAsStateWithLifecycle()
     val conflictState by conflicts.state.collectAsStateWithLifecycle()
+    val authUiState = if (authViewModel != null) {
+        val collected by authViewModel.uiState.collectAsStateWithLifecycle()
+        collected
+    } else {
+        com.example.account_book.ui.auth.AuthUiState()
+    }
     val snackbar = remember { SnackbarHostState() }
     var showIssues by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(0) }
@@ -101,7 +112,20 @@ internal fun PersonalBookRoot(runtime: PersonalBookRuntime, onLogout: () -> Unit
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("个人账本", style = MaterialTheme.typography.headlineSmall)
-                ProfileScreen(onLogout, onSyncIssues = { showIssues = true })
+                ProfileScreen(
+                    state = authUiState,
+                    onShowAccountActions = authViewModel?.let { it::showOnlineLogout } ?: onLogout,
+                    onCurrentDeviceLogout = authViewModel?.let { it::logoutCurrentDevice } ?: onLogout,
+                    onAllDevicesLogout = authViewModel?.let { it::logoutAllDevices } ?: {},
+                    onLock = authViewModel?.let { it::lockOffline } ?: {},
+                    onLocalOnlyLogout = authViewModel?.let { it::localOnlyLogout } ?: onLogout,
+                    onDismissAccountActions = authViewModel?.let { it::dismissOnlineLogout } ?: {},
+                    onShowLocalDataDeletion = authViewModel?.let { it::showLocalDataDeletion } ?: {},
+                    onContinueLocalDataDeletion = authViewModel?.let { it::requestFinalLocalDataDeletionConfirmation } ?: {},
+                    onConfirmLocalDataDeletion = authViewModel?.let { it::confirmLocalDataDeletion } ?: {},
+                    onDismissLocalDataDeletion = authViewModel?.let { it::dismissLocalDataDeletion } ?: {},
+                    onSyncIssues = { showIssues = true },
+                )
             }
         },
         bottomBar = {
@@ -113,6 +137,7 @@ internal fun PersonalBookRoot(runtime: PersonalBookRuntime, onLogout: () -> Unit
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             SyncStatusHost(syncState, onOpenIssues = { showIssues = true })
+            authUiState.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             when (state.categoryState) {
                 CategoryRefreshState.STALE -> Text("分类暂时无法更新，正在使用已验证缓存")

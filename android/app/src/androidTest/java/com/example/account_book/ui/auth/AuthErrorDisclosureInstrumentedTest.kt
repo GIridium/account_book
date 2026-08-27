@@ -69,22 +69,15 @@ class AuthErrorDisclosureInstrumentedTest {
     }
 
     @Test
-    fun onlineLogoutClearsLocalStateOnlyAfterServerSuccess() {
+    fun accountActionWithoutProductionCoordinatorFailsClosed() {
         val fixture = AuthUiFixture(initialState = com.example.account_book.auth.Authenticated)
-        fixture.protectedApi.logoutResponse = Response.error(500, "{}".toErrorResponseBody())
         setRoot(fixture.viewModel)
 
         fixture.viewModel.onlineLogout()
-        composeRule.waitUntil { fixture.protectedApi.logoutCalls == 1 && !fixture.viewModel.uiState.value.isSubmitting }
-        assertEquals(0, fixture.credentials.clearCalls)
+        composeRule.waitUntil { !fixture.viewModel.uiState.value.isSubmitting }
+        assertEquals(0, fixture.protectedApi.logoutCalls)
         assertEquals(com.example.account_book.auth.Authenticated, fixture.machine.state.value)
         composeRule.onNodeWithText("服务暂时不可用，请稍后重试。").assertIsDisplayed()
-
-        fixture.protectedApi.logoutResponse = Response.success<Unit>(204, null)
-        fixture.viewModel.onlineLogout()
-        composeRule.waitUntil { fixture.protectedApi.logoutCalls == 2 && fixture.credentials.clearCalls == 1 }
-        assertEquals(com.example.account_book.auth.SignedOut, fixture.machine.state.value)
-        assertTrue(fixture.machine.localSignOutCalls == 1)
     }
 
     private fun setRoot(viewModel: AuthViewModel) {

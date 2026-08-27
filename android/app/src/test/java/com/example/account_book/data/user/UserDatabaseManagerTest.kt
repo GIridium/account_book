@@ -1,6 +1,7 @@
 package com.example.account_book.data.user
 
 import com.example.account_book.security.DatabaseKeyProvider
+import com.example.account_book.security.DatabaseKeyDeletion
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -113,6 +114,59 @@ class UserDatabaseManagerTest {
     }
 
     @Test
+    fun exactClosedUserDeletionRemovesOnlyCurrentDatabaseSidecarsAndWrappedRecord() = runTest {
+        val fixture = fixture()
+        val current = fixture.files.resolve(USER_A)
+        val other = fixture.files.resolve(USER_B)
+        val legacy = File(fixture.files.databaseRootForTest(), "account_book_db")
+        listOf(
+            current.databaseFile,
+            File(current.databaseFile.path + "-wal"),
+            File(current.databaseFile.path + "-shm"),
+            File(current.databaseFile.path + "-journal"),
+        ).forEach { it.parentFile.mkdirs(); it.writeText("current") }
+        current.wrappedKeyDirectory.mkdirs()
+        current.wrappedKeyFile.writeText("wrapped")
+        other.databaseFile.parentFile.mkdirs()
+        other.databaseFile.writeText("other")
+        other.wrappedKeyDirectory.mkdirs()
+        other.wrappedKeyFile.writeText("other-key")
+        legacy.writeText("legacy")
+
+        fixture.manager.deleteClosedUserData(USER_A)
+
+        assertTrue(
+            listOf(
+                current.databaseFile,
+                File(current.databaseFile.path + "-wal"),
+                File(current.databaseFile.path + "-shm"),
+                File(current.databaseFile.path + "-journal"),
+            ).none(File::exists),
+        )
+        assertFalse(current.wrappedKeyFile.exists())
+        assertTrue(other.databaseFile.exists())
+        assertTrue(other.wrappedKeyFile.exists())
+        assertTrue(legacy.exists())
+        assertEquals(listOf(current.ownerKey), fixture.keys.deletedOwnerKeys)
+    }
+
+    @Test
+    fun unknownWrappedKeyFileFailsClosedBeforeDatabaseDeletion() = runTest {
+        val fixture = fixture()
+        val current = fixture.files.resolve(USER_A)
+        current.databaseFile.parentFile.mkdirs()
+        current.databaseFile.writeText("retained")
+        current.wrappedKeyDirectory.mkdirs()
+        File(current.wrappedKeyDirectory, "unexpected.bin").writeText("unknown")
+
+        val failure = runCatching { fixture.manager.deleteClosedUserData(USER_A) }.exceptionOrNull()
+
+        assertEquals("USER_DATABASE_DELETE_BOUNDARY", failure?.message)
+        assertTrue(current.databaseFile.exists())
+        assertTrue(fixture.keys.deletedOwnerKeys.isEmpty())
+    }
+
+    @Test
     fun productionTreeHasNoLegacyBuilderMigrationOrFallback() {
         val root = File("src/main/java")
         val sources = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
@@ -159,15 +213,21 @@ class UserDatabaseManagerTest {
             lifecycleObserver = UserDatabaseLifecycleObserver(events::add),
             diagnostic = { },
         )
-        return Fixture(manager, keys, opener, events)
+        return Fixture(manager, keys, opener, events, files)
     }
 
-    private class FakeKeys : DatabaseKeyProvider {
+    private class FakeKeys : DatabaseKeyProvider, DatabaseKeyDeletion {
         private val counter = AtomicInteger()
         val issuedKeys = mutableListOf<ByteArray>()
+        val deletedOwnerKeys = mutableListOf<String>()
 
         override fun loadOrCreate(location: UserDatabaseLocation): ByteArray =
             ByteArray(32) { (counter.incrementAndGet() and 0xff).toByte() }.also(issuedKeys::add)
+
+        override fun deleteRecord(location: UserDatabaseLocation) {
+            if (location.wrappedKeyFile.exists() && !location.wrappedKeyFile.delete()) error("CONTROLLED_DELETE_FAILURE")
+            deletedOwnerKeys += location.ownerKey
+        }
     }
 
     private class FakeOpener(
@@ -219,6 +279,7 @@ class UserDatabaseManagerTest {
         val keys: FakeKeys,
         val opener: FakeOpener,
         val events: MutableList<DatabaseLifecycleEvent>,
+        val files: UserDatabaseFiles,
     )
 
     companion object {

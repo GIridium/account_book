@@ -142,6 +142,87 @@ internal class AuthCoordinator(
         mutableState.value = LockedOffline
     }
 
+    internal suspend fun captureAccountBinding(): AccountSessionBinding = mutex.withLock {
+        check(mutableState.value === Authenticated) { "ACCOUNT_SESSION_UNAVAILABLE" }
+        val snapshot = checkNotNull(tokenCoordinator.authorizationSnapshot()) { "ACCOUNT_SESSION_UNAVAILABLE" }
+        val component = checkNotNull(activeComponent) { "ACCOUNT_SESSION_UNAVAILABLE" }
+        val handle = component.databaseHandle()
+        check(component.ownerMatches(snapshot.canonicalUserId) && handle.userId == snapshot.canonicalUserId && handle.isActive()) {
+            "ACCOUNT_SESSION_UNAVAILABLE"
+        }
+        AccountSessionBinding(snapshot.canonicalUserId, snapshot.generation, component)
+    }
+
+    internal suspend fun inspectAccountRisk(binding: AccountSessionBinding): LocalAccountRisk = mutex.withLock {
+        val component = requireCurrentBindingLocked(binding, requireGeneration = true)
+        val database = component.databaseHandle().database()
+        val operations = database.syncOperations().findByBook("personal")
+        val conflicts = database.conflicts().findByBook("personal")
+        LocalAccountRisk(
+            pendingOperations = operations.count { it.status == com.example.account_book.data.user.SyncOperationStatus.PENDING },
+            persistentFailures = operations.count {
+                it.status == com.example.account_book.data.user.SyncOperationStatus.RETRYABLE_FAILURE ||
+                    it.status == com.example.account_book.data.user.SyncOperationStatus.PERMANENT_FAILURE
+            },
+            unresolvedConflicts = conflicts.count {
+                it.resolutionStatus == com.example.account_book.data.user.ConflictResolutionStatus.UNRESOLVED
+            },
+            known = true,
+        )
+    }
+
+    internal suspend fun exitIfCurrent(
+        binding: AccountSessionBinding,
+        target: LocalExitTarget,
+    ): Boolean = mutex.withLock {
+        if (!matchesCurrentBindingLocked(binding, requireGeneration = false)) return@withLock false
+        teardownCurrentSessionLocked()
+        activeAttempt = null
+        mutableState.value = if (target === LocalExitTarget.LOCKED_OFFLINE) LockedOffline else SignedOut
+        true
+    }
+
+    internal suspend fun exitLockedOfflineIfOwnedBy(
+        canonicalUserId: String,
+    ): Boolean = mutex.withLock {
+        requireCanonicalUserId(canonicalUserId)
+        if (mutableState.value !== LockedOffline || activeComponent != null) return@withLock false
+        activeAttempt = null
+        mutableState.value = SignedOut
+        true
+    }
+
+    internal suspend fun deleteLocalDataIfCurrent(
+        binding: AccountSessionBinding,
+        expectedRisk: LocalAccountRisk,
+    ): Boolean = mutex.withLock {
+        if (!matchesCurrentBindingLocked(binding, requireGeneration = true)) return@withLock false
+        val component = activeComponent ?: return@withLock false
+        val database = component.databaseHandle().database()
+        val operations = database.syncOperations().findByBook("personal")
+        val conflicts = database.conflicts().findByBook("personal")
+        val currentRisk = LocalAccountRisk(
+            operations.count { it.status == com.example.account_book.data.user.SyncOperationStatus.PENDING },
+            operations.count {
+                it.status == com.example.account_book.data.user.SyncOperationStatus.RETRYABLE_FAILURE ||
+                    it.status == com.example.account_book.data.user.SyncOperationStatus.PERMANENT_FAILURE
+            },
+            conflicts.count { it.resolutionStatus == com.example.account_book.data.user.ConflictResolutionStatus.UNRESOLVED },
+            true,
+        )
+        if (currentRisk != expectedRisk) return@withLock false
+        teardownCurrentSessionLocked()
+        activeAttempt = null
+        mutableState.value = LockedOffline
+        try {
+            databaseManager.deleteClosedUserData(binding.canonicalUserId)
+            true
+        } catch (_: Exception) {
+            mutableState.value = FatalLocalDataError
+            false
+        }
+    }
+
     internal suspend fun currentComponentForTest(): UserSessionComponent? = mutex.withLock {
         activeComponent
     }
@@ -166,7 +247,7 @@ internal class AuthCoordinator(
 
     private suspend fun teardownCurrentSessionLocked() {
         val component = activeComponent
-        component?.blockNewReferencesAndStopScope()
+        component?.blockNewReferencesAndAwaitScope()
         try {
             databaseManager.close()
         } finally {
@@ -176,6 +257,24 @@ internal class AuthCoordinator(
                 tokenCoordinator.clearIfCurrent(current.requestTag())
             }
         }
+    }
+
+    private fun matchesCurrentBindingLocked(binding: AccountSessionBinding, requireGeneration: Boolean): Boolean {
+        if (mutableState.value !== Authenticated) return false
+        val snapshot = tokenCoordinator.authorizationSnapshot() ?: return false
+        val component = activeComponent ?: return false
+        return snapshot.canonicalUserId == binding.canonicalUserId &&
+            (!requireGeneration || snapshot.generation == binding.generation) &&
+            component === binding.component &&
+            component.ownerMatches(binding.canonicalUserId)
+    }
+
+    private fun requireCurrentBindingLocked(
+        binding: AccountSessionBinding,
+        requireGeneration: Boolean,
+    ): UserSessionComponent {
+        check(matchesCurrentBindingLocked(binding, requireGeneration)) { "ACCOUNT_SESSION_CHANGED" }
+        return checkNotNull(activeComponent) { "ACCOUNT_SESSION_CHANGED" }
     }
 
     override fun toString(): String = "AuthCoordinator(redacted)"

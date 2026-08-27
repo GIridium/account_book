@@ -23,7 +23,9 @@ import com.example.account_book.ui.sync.PersistentSyncSummary
 import com.example.account_book.ui.sync.SyncUiEvent
 import com.example.account_book.ui.sync.SyncUiState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -138,6 +140,17 @@ internal class UserSessionComponent(
         acceptingReferences = false
         runtime?.sync?.revoke()
         scope.cancel()
+    }
+
+    suspend fun blockNewReferencesAndAwaitScope() {
+        val job = synchronized(lock) {
+            if (acceptingReferences) {
+                acceptingReferences = false
+                runtime?.sync?.revoke()
+            }
+            scope.coroutineContext[Job]
+        }
+        job?.cancelAndJoin()
     }
 
     fun clearReferences() = synchronized(lock) {

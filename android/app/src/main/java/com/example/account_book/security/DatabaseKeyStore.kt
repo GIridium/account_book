@@ -9,6 +9,10 @@ internal fun interface DatabaseKeyProvider {
     fun loadOrCreate(location: UserDatabaseLocation): ByteArray
 }
 
+internal fun interface DatabaseKeyDeletion {
+    fun deleteRecord(location: UserDatabaseLocation)
+}
+
 internal fun interface DatabaseKeyFileStoreFactory {
     fun create(location: UserDatabaseLocation): AtomicEncryptedFileStore
 }
@@ -18,7 +22,7 @@ internal class DatabaseKeyStore(
     private val crypto: KeystoreAesGcm,
     private val spec: SecurityMaterialSpec = SecurityAliases.DATABASE_KEY,
     private val secureRandom: SecureRandom = SecureRandom(),
-) : DatabaseKeyProvider {
+) : DatabaseKeyProvider, DatabaseKeyDeletion {
     init {
         SecurityAliases.requireDatabaseKeyPurpose(spec)
     }
@@ -46,7 +50,7 @@ internal class DatabaseKeyStore(
         }
     }
 
-    fun deleteRecord(location: UserDatabaseLocation) {
+    override fun deleteRecord(location: UserDatabaseLocation) {
         files.create(location).delete(StoreFile.DATABASE_KEY_MATERIAL)
     }
 

@@ -10,6 +10,7 @@ import com.example.account_book.security.AndroidAtomicFileOperations
 import com.example.account_book.security.AndroidKeystoreKeyProvider
 import com.example.account_book.security.AtomicEncryptedFileStore
 import com.example.account_book.security.DatabaseKeyFileStoreFactory
+import com.example.account_book.security.DatabaseKeyDeletion
 import com.example.account_book.security.DatabaseKeyProvider
 import com.example.account_book.security.DatabaseKeyStore
 import com.example.account_book.security.DeviceIdentityStore
@@ -59,6 +60,7 @@ internal class UserDatabaseManager(
     private val files: UserDatabaseFiles,
     private val keys: DatabaseKeyProvider,
     private val opener: ManagedUserDatabaseOpener,
+    private val keyDeletion: DatabaseKeyDeletion? = keys as? DatabaseKeyDeletion,
     private val lifecycleObserver: UserDatabaseLifecycleObserver = UserDatabaseLifecycleObserver.NONE,
     private val diagnostic: (DiagnosticCategory) -> Unit = { category ->
         when (category) {
@@ -91,6 +93,37 @@ internal class UserDatabaseManager(
             closeActiveLocked()
         } finally {
             destroyed = true
+        }
+    }
+
+    suspend fun deleteClosedUserData(userId: String) = mutex.withLock {
+        check(!destroyed) { "USER_DATABASE_MANAGER_DESTROYED" }
+        check(active == null) { "USER_DATABASE_MUST_BE_CLOSED" }
+        val targets = files.deletionTargets(userId)
+        val keyDeleter = checkNotNull(keyDeletion) { "DATABASE_KEY_DELETION_UNAVAILABLE" }
+        validateDeletionBoundary(targets)
+        try {
+            targets.databaseFiles.forEach { file ->
+                if (file.exists() && (!file.isFile || !file.delete())) throw IllegalStateException()
+            }
+            if (targets.databaseFiles.any(File::exists)) throw IllegalStateException()
+        } catch (_: Throwable) {
+            throw IllegalStateException("USER_DATABASE_DELETE_FAILED")
+        }
+        try {
+            keyDeleter.deleteRecord(targets.location)
+            val keyDirectory = targets.location.wrappedKeyDirectory
+            keyDirectory.listFiles()?.forEach { file ->
+                if (!isApprovedAtomicTemporary(file, targets.location.wrappedKeyFile) || !file.delete()) {
+                    throw IllegalStateException()
+                }
+            }
+            if (targets.location.wrappedKeyFile.exists()) throw IllegalStateException()
+            if (keyDirectory.exists() && keyDirectory.listFiles()?.isEmpty() == true && !keyDirectory.delete()) {
+                throw IllegalStateException()
+            }
+        } catch (_: Throwable) {
+            throw IllegalStateException("USER_DATABASE_KEY_DELETE_FAILED")
         }
     }
 
@@ -164,6 +197,26 @@ internal class UserDatabaseManager(
             // A failed open remains failed and no exception details are emitted.
         }
     }
+
+    private fun validateDeletionBoundary(targets: UserDatabaseDeletionTargets) {
+        val location = targets.location
+        targets.databaseFiles.forEach { file ->
+            check(file.parentFile == files.databaseRootForTest()) { "USER_DATABASE_DELETE_BOUNDARY" }
+        }
+        val keyDirectory = location.wrappedKeyDirectory
+        check(keyDirectory.parentFile == files.wrappedKeyRootForTest()) { "USER_DATABASE_DELETE_BOUNDARY" }
+        keyDirectory.listFiles()?.forEach { file ->
+            check(file == location.wrappedKeyFile || isApprovedAtomicTemporary(file, location.wrappedKeyFile)) {
+                "USER_DATABASE_DELETE_BOUNDARY"
+            }
+            check(file.isFile) { "USER_DATABASE_DELETE_BOUNDARY" }
+        }
+    }
+
+    private fun isApprovedAtomicTemporary(file: File, target: File): Boolean =
+        file.parentFile == target.parentFile &&
+            file.name.startsWith(".${target.name}.tmp.") &&
+            file.name.endsWith(".tmp")
 
     private data class ActiveDatabase(
         val location: UserDatabaseLocation,

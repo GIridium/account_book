@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,6 +24,7 @@ import com.example.account_book.auth.Registering
 import com.example.account_book.auth.RestoringSession
 import com.example.account_book.auth.SignedOut
 import kotlinx.coroutines.flow.StateFlow
+import com.example.account_book.ui.account.LogoutDialog
 
 @Composable
 internal fun AuthStateRoot(viewModel: AuthViewModel) {
@@ -77,9 +77,14 @@ internal fun AuthStateRoot(viewModel: AuthViewModel) {
                 onLogout = viewModel::showOfflineLogout,
             )
             if (uiState.showOfflineLogoutDialog) {
-                OfflineLogoutDialog(
+                LogoutDialog(
+                    online = false,
+                    risk = uiState.accountRisk,
                     submitting = uiState.isSubmitting,
-                    onConfirm = viewModel::confirmOfflineLogout,
+                    onCurrentDeviceLogout = viewModel::logoutCurrentDevice,
+                    onAllDevicesLogout = viewModel::logoutAllDevices,
+                    onLock = viewModel::lockOffline,
+                    onLocalOnlyLogout = viewModel::localOnlyLogout,
                     onDismiss = viewModel::dismissOfflineLogout,
                 )
             }
@@ -91,20 +96,15 @@ internal fun AuthStateRoot(viewModel: AuthViewModel) {
                 onLogout = viewModel::showOnlineLogout,
             )
             if (uiState.showOnlineLogoutDialog) {
-                AlertDialog(
-                    onDismissRequest = viewModel::dismissOnlineLogout,
-                    title = { Text("确认退出？") },
-                    text = { Text("服务端确认退出后，应用才会关闭本地组件并清除本地认证凭据。") },
-                    confirmButton = {
-                        TextButton(onClick = viewModel::onlineLogout, enabled = !uiState.isSubmitting) {
-                            Text("退出")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = viewModel::dismissOnlineLogout, enabled = !uiState.isSubmitting) {
-                            Text("取消")
-                        }
-                    },
+                LogoutDialog(
+                    online = uiState.accountActionOnline,
+                    risk = uiState.accountRisk,
+                    submitting = uiState.isSubmitting,
+                    onCurrentDeviceLogout = viewModel::logoutCurrentDevice,
+                    onAllDevicesLogout = viewModel::logoutAllDevices,
+                    onLock = viewModel::lockOffline,
+                    onLocalOnlyLogout = viewModel::localOnlyLogout,
+                    onDismiss = viewModel::dismissOnlineLogout,
                 )
             }
         }
