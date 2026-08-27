@@ -1,0 +1,418 @@
+package com.example.account_book.sync
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.account_book.data.user.CategoryType
+import com.example.account_book.data.user.SyncAttemptState
+import com.example.account_book.data.user.SyncEntityType
+import com.example.account_book.data.user.SyncOperationStatus
+import com.example.account_book.data.user.SyncOperationType
+import com.example.account_book.data.user.UserDatabase
+import com.example.account_book.data.user.UserDatabaseInstrumentationRuntime
+import com.example.account_book.data.user.UserDatabaseManager
+import com.example.account_book.data.user.UserSyncState
+import com.example.account_book.data.user.entity.BudgetEntity
+import com.example.account_book.data.user.entity.CategoryEntity
+import com.example.account_book.data.user.entity.SyncOperationEntity
+import com.example.account_book.data.user.entity.TransactionEntity
+import com.example.account_book.di.UserSessionComponent
+import com.example.account_book.network.api.BusinessApi
+import com.example.account_book.network.model.v5.BudgetDeleteResponseDto
+import com.example.account_book.network.model.v5.BudgetResponseDto
+import com.example.account_book.network.model.v5.CategoryResponseDto
+import com.example.account_book.network.model.v5.CreateTransactionRequestDto
+import com.example.account_book.network.model.v5.SetBudgetRequestDto
+import com.example.account_book.network.model.v5.TransactionResponseDto
+import com.example.account_book.network.model.v5.UpdateTransactionRequestDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import retrofit2.Response
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class SnapshotMergeInstrumentedTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val users = linkedSetOf<String>()
+    private var runtime: UserDatabaseInstrumentationRuntime? = null
+    private var component: UserSessionComponent? = null
+    private var authentication = PullAuthenticationState(USER_A, 1L)
+    private var conflictSequence = 0L
+
+    @Before
+    fun openEncryptedUserDatabase() = runBlocking {
+        assertEquals(CUTOVER_PACKAGE, context.packageName)
+        assertFalse(context.getDatabasePath(LEGACY_DATABASE).exists())
+        assertEquals(emptyList<String>(), taskResources())
+        val fixture = UserDatabaseManager.createForInstrumentation(context, INSTALLATION_ID)
+        runtime = fixture
+        users += USER_A
+        val handle = fixture.manager.open(USER_A)
+        component = UserSessionComponent(USER_A, handle, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        handle.database().categories().insert(category())
+    }
+
+    @After
+    fun clearEncryptedUserDatabase() = runBlocking {
+        component?.blockNewReferencesAndStopScope()
+        runtime?.clearInstrumentationResources(users)
+        component = null
+        runtime = null
+        assertEquals(emptyList<String>(), taskResources())
+        assertFalse(context.getDatabasePath(LEGACY_DATABASE).exists())
+    }
+
+    @Test
+    fun completeSnapshotsInsertAndUpdateWithoutCreatingOutbox() = runBlocking {
+        val database = database()
+        val merger = merger()
+        val inserted = merger.mergeTransactions(transactionEnvelope(listOf(transaction(41L, CLIENT_1, 1L, 12_345L))))
+        val budgetInserted = merger.mergeBudgets(budgetEnvelope(listOf(budget(1L, 50_000L))))
+        val updated = merger.mergeTransactions(transactionEnvelope(listOf(transaction(41L, CLIENT_1, 2L, 22_345L))))
+        val budgetUpdated = merger.mergeBudgets(budgetEnvelope(listOf(budget(2L, 60_000L))))
+
+        assertEquals(1, inserted.inserted)
+        assertEquals(1, budgetInserted.inserted)
+        assertEquals(1, updated.updated)
+        assertEquals(1, budgetUpdated.updated)
+        assertEquals(22_345L, database.transactions().findByBook(PERSONAL).single().amountCents)
+        assertEquals(60_000L, database.budgets().findByBook(PERSONAL).single().limitCents)
+        assertEquals(emptyList<SyncOperationEntity>(), database.syncOperations().findAllBySequence())
+    }
+
+    @Test
+    fun pendingAndConflictBranchesArePreservedAndStrictMissingDeleteCompletes() = runBlocking {
+        val database = database()
+        val create = localTransaction(LOCAL_CREATE, null, CLIENT_1, UserSyncState.PENDING_CREATE, 0L)
+        val update = localTransaction(LOCAL_UPDATE, 42L, CLIENT_2, UserSyncState.PENDING_UPDATE, 4L)
+        val delete = localTransaction(LOCAL_DELETE, 43L, CLIENT_3, UserSyncState.PENDING_DELETE, 5L)
+        val unprovenDelete = localTransaction(LOCAL_UNPROVEN_DELETE, 44L, CLIENT_4, UserSyncState.PENDING_DELETE, 5L)
+        val conflict = localTransaction(LOCAL_CONFLICT, 45L, CLIENT_5, UserSyncState.CONFLICT, 2L)
+        listOf(create, update, delete, unprovenDelete, conflict).forEach { database.transactions().insert(it) }
+        database.syncOperations().insert(operation(create, SyncOperationType.CREATE, 0L, false, null))
+        database.syncOperations().insert(operation(update, SyncOperationType.UPDATE, 4L, false, null))
+        database.syncOperations().insert(operation(delete, SyncOperationType.DELETE, 5L, true, 43L))
+        database.syncOperations().insert(operation(unprovenDelete, SyncOperationType.DELETE, 5L, false, null))
+
+        val summary = merger().mergeTransactions(
+            transactionEnvelope(
+                listOf(
+                    transaction(42L, CLIENT_2, 4L, update.amountCents),
+                    transaction(45L, CLIENT_5, 2L, conflict.amountCents),
+                ),
+            ),
+        )
+
+        assertEquals(UserSyncState.PENDING_CREATE, database.transactions().findByLocalId(create.localId)?.syncState)
+        assertEquals(UserSyncState.PENDING_UPDATE, database.transactions().findByLocalId(update.localId)?.syncState)
+        assertEquals(UserSyncState.CONFLICT, database.transactions().findByLocalId(conflict.localId)?.syncState)
+        assertNull(database.transactions().findByLocalId(delete.localId))
+        assertNull(database.syncOperations().findByOperationId(operationId(delete.localId)))
+        assertNotNull(database.transactions().findByLocalId(unprovenDelete.localId))
+        assertNotNull(database.syncOperations().findByOperationId(operationId(unprovenDelete.localId)))
+        assertEquals(1, summary.deleted)
+    }
+
+    @Test
+    fun advancedAndMissingPendingUpdatesBecomeIsolatedConflicts() = runBlocking {
+        val database = database()
+        val advanced = localTransaction(LOCAL_UPDATE, 42L, CLIENT_2, UserSyncState.PENDING_UPDATE, 4L)
+        val missing = localTransaction(LOCAL_MISSING_UPDATE, 46L, CLIENT_6, UserSyncState.PENDING_UPDATE, 3L)
+        database.transactions().insert(advanced)
+        database.transactions().insert(missing)
+        val advancedOperation = operation(advanced, SyncOperationType.UPDATE, 4L, false, null)
+        val missingOperation = operation(missing, SyncOperationType.UPDATE, 3L, false, null)
+        database.syncOperations().insert(advancedOperation)
+        database.syncOperations().insert(missingOperation)
+
+        val summary = merger().mergeTransactions(
+            transactionEnvelope(listOf(transaction(42L, CLIENT_2, 5L, 77_000L))),
+        )
+
+        assertEquals(2, summary.conflicts)
+        assertEquals(UserSyncState.CONFLICT, database.transactions().findByLocalId(advanced.localId)?.syncState)
+        assertEquals(UserSyncState.CONFLICT, database.transactions().findByLocalId(missing.localId)?.syncState)
+        assertEquals(SyncOperationStatus.BLOCKED_CONFLICT, database.syncOperations().findByOperationId(advancedOperation.operationId)?.status)
+        assertEquals(SyncOperationStatus.BLOCKED_CONFLICT, database.syncOperations().findByOperationId(missingOperation.operationId)?.status)
+        assertEquals(2, database.conflicts().findByBook(PERSONAL).size)
+    }
+
+    @Test
+    fun mergeFailureRollsBackAndAuthenticationSwitchRejectsLateSnapshot() = runBlocking {
+        val database = database()
+        var writes = 0
+        val failing = merger(SnapshotMergeObserver {
+            writes += 1
+            if (writes == 1) throw IllegalStateException("CONTROLLED_MERGE_FAILURE")
+        })
+        val envelope = transactionEnvelope(
+            listOf(
+                transaction(41L, CLIENT_1, 1L, 10_000L),
+                transaction(42L, CLIENT_2, 1L, 20_000L),
+            ),
+        )
+        assertTrue(runCatching { failing.mergeTransactions(envelope) }.isFailure)
+        assertEquals(emptyList<TransactionEntity>(), database.transactions().findByBook(PERSONAL))
+
+        authentication = PullAuthenticationState(USER_B, 2L)
+        assertTrue(runCatching { merger().mergeTransactions(envelope) }.isFailure)
+        assertEquals(emptyList<TransactionEntity>(), database.transactions().findByBook(PERSONAL))
+    }
+
+    @Test
+    fun transactionCanCommitWhenBudgetPullFailsAndTransportFailureWritesNothing() = runBlocking {
+        val database = database()
+        val component = requireNotNull(component)
+        val validator = CompleteSnapshotValidator()
+        val merger = merger()
+        val engine = PullEngine(
+            component = component,
+            businessApi = PullFakeApi(
+                transactionResponse = Response.success(listOf(transaction(41L, CLIENT_1, 1L, 12_345L))),
+                budgetResponse = errorResponse(503),
+            ),
+            validator = validator,
+            merger = merger,
+            currentAuthentication = { authentication },
+        )
+        val result = engine.pullCompleteSnapshots()
+
+        assertTrue(result.transactions is PullEntityResult.Completed)
+        assertTrue(result.budgets is PullEntityResult.Failed)
+        assertEquals(1, database.transactions().findByBook(PERSONAL).size)
+        assertEquals(emptyList<BudgetEntity>(), database.budgets().findByBook(PERSONAL))
+
+        val transport = PullEngine(
+            component,
+            PullFakeApi(transactionFailure = IOException("controlled")),
+            validator,
+            merger,
+        ) { authentication }
+        val failed = transport.pullCompleteSnapshots()
+        assertTrue(failed.transactions is PullEntityResult.Failed)
+        assertEquals(1, database.transactions().findByBook(PERSONAL).size)
+        assertEquals(emptyList<SyncOperationEntity>(), database.syncOperations().findAllBySequence())
+    }
+
+    @Test
+    fun invalidSnapshotAndLateAuthenticationChangeProduceNoPartialWrite() = runBlocking {
+        val database = database()
+        val component = requireNotNull(component)
+        val validator = CompleteSnapshotValidator()
+        val merger = merger()
+        val invalid = PullEngine(
+            component,
+            PullFakeApi(
+                transactionResponse = Response.success(
+                    listOf(
+                        transaction(41L, CLIENT_1, 1L, 12_345L),
+                        transaction(41L, CLIENT_2, 1L, 22_345L),
+                    ),
+                ),
+            ),
+            validator,
+            merger,
+        ) { authentication }
+        val rejected = invalid.pullCompleteSnapshots()
+        assertTrue(rejected.transactions is PullEntityResult.Failed)
+        assertEquals(emptyList<TransactionEntity>(), database.transactions().findByBook(PERSONAL))
+
+        val late = PullEngine(
+            component,
+            PullFakeApi(
+                transactionResponse = Response.success(listOf(transaction(42L, CLIENT_2, 1L, 22_345L))),
+                transactionHook = { authentication = PullAuthenticationState(USER_B, 2L) },
+            ),
+            validator,
+            merger,
+        ) { authentication }
+        val lateResult = late.pullCompleteSnapshots()
+        assertTrue(lateResult.transactions is PullEntityResult.Failed)
+        assertTrue(lateResult.budgets is PullEntityResult.Failed)
+        assertEquals(emptyList<TransactionEntity>(), database.transactions().findByBook(PERSONAL))
+        assertEquals(emptyList<BudgetEntity>(), database.budgets().findByBook(PERSONAL))
+    }
+
+    private fun merger(observer: SnapshotMergeObserver = SnapshotMergeObserver.NONE) = SnapshotMerger(
+        component = requireNotNull(component),
+        currentAuthentication = { authentication },
+        observer = observer,
+        uuidFactory = { UUID(0x4000L, ++conflictSequence) },
+        clock = { 1_785_600_000_000L },
+    )
+
+    private fun transactionEnvelope(items: List<TransactionResponseDto>): TransactionSnapshotEnvelope {
+        val component = requireNotNull(component)
+        val handle = component.databaseHandle()
+        val request = SnapshotRequestIdentity(USER_A, 1L, SyncEntityType.TRANSACTION, PERSONAL)
+        val prepared = CompleteSnapshotValidator().validateTransactions(items, request, mapOf(CATEGORY to CategoryType.EXPENSE))
+        return TransactionSnapshotEnvelope(
+            prepared,
+            CompleteSnapshotEvidence(request, component, handle, prepared.items.mapTo(linkedSetOf()) { it.remoteId }),
+        )
+    }
+
+    private fun budgetEnvelope(items: List<BudgetResponseDto>): BudgetSnapshotEnvelope {
+        val component = requireNotNull(component)
+        val handle = component.databaseHandle()
+        val request = SnapshotRequestIdentity(USER_A, 1L, SyncEntityType.BUDGET, PERSONAL)
+        val prepared = CompleteSnapshotValidator().validateBudgets(items, request, setOf(CATEGORY))
+        return BudgetSnapshotEnvelope(prepared, CompleteSnapshotEvidence(request, component, handle, emptySet()))
+    }
+
+    private fun database(): UserDatabase = requireNotNull(component).databaseHandle().database()
+
+    private fun category() = CategoryEntity(CATEGORY, "Food", CategoryType.EXPENSE, null, true, 1L)
+
+    private fun transaction(
+        id: Long,
+        clientId: String,
+        version: Long,
+        amountCents: Long,
+    ) = TransactionResponseDto(
+        id = id,
+        bookKey = PERSONAL,
+        clientTransactionId = UUID.fromString(clientId),
+        amountCents = amountCents,
+        categoryCode = CATEGORY,
+        categoryName = "Food",
+        type = "EXPENSE",
+        remark = null,
+        merchant = null,
+        date = "2026-08-27",
+        createdAt = "2026-08-27T00:00:00Z",
+        version = version,
+        lastMutationId = UUID.fromString(MUTATION_ID),
+    )
+
+    private fun budget(version: Long, limitCents: Long) = BudgetResponseDto(
+        bookKey = PERSONAL,
+        categoryCode = CATEGORY,
+        limitCents = limitCents,
+        spentCents = 1_000L,
+        version = version,
+        lastMutationId = UUID.fromString(MUTATION_ID),
+    )
+
+    private fun localTransaction(
+        localId: String,
+        remoteId: Long?,
+        clientId: String,
+        state: UserSyncState,
+        version: Long,
+    ) = TransactionEntity(
+        localId = UUID.fromString(localId),
+        remoteId = remoteId,
+        bookKey = PERSONAL,
+        clientTransactionId = UUID.fromString(clientId),
+        amountCents = 12_345L,
+        categoryCode = CATEGORY,
+        type = CategoryType.EXPENSE,
+        remark = null,
+        merchant = null,
+        occurredAt = LocalDate.of(2026, 8, 27).toEpochDay(),
+        createdAt = 1_777_776_000_000L,
+        serverVersion = version,
+        lastMutationId = UUID.fromString(MUTATION_ID),
+        syncState = state,
+    )
+
+    private fun operation(
+        entity: TransactionEntity,
+        type: SyncOperationType,
+        expectedVersion: Long,
+        confirmed: Boolean,
+        deleteEvidence: Long?,
+    ) = SyncOperationEntity(
+        operationId = operationId(entity.localId),
+        entityType = SyncEntityType.TRANSACTION,
+        entityLocalId = entity.localId.toString(),
+        knownRemoteId = entity.remoteId,
+        bookKey = PERSONAL,
+        categoryCode = CATEGORY,
+        operationType = type,
+        mutationId = UUID.fromString(MUTATION_ID),
+        expectedVersion = expectedVersion,
+        normalizedTargetState = "controlled-target",
+        attemptState = SyncAttemptState.NEVER_ATTEMPTED,
+        status = SyncOperationStatus.PENDING,
+        retryCount = 0,
+        nextAttemptAt = null,
+        lastErrorCategory = null,
+        safeErrorCategory = null,
+        deleteWasConfirmedSynced = confirmed,
+        deleteRemoteIdEvidence = deleteEvidence,
+    )
+
+    private fun operationId(localId: UUID): UUID = UUID(localId.mostSignificantBits, localId.leastSignificantBits xor 0x55L)
+
+    private fun taskResources(): List<String> = context.getDatabasePath("probe").parentFile?.listFiles().orEmpty()
+        .filter { it.name.startsWith(UserDatabaseInstrumentationRuntime.TEST_DATABASE_PREFIX) }
+        .map(File::getName)
+        .sorted()
+
+    private class PullFakeApi(
+        private val transactionResponse: Response<List<TransactionResponseDto>> = Response.success(emptyList()),
+        private val budgetResponse: Response<List<BudgetResponseDto>> = Response.success(emptyList()),
+        private val transactionFailure: Throwable? = null,
+        private val transactionHook: () -> Unit = {},
+    ) : BusinessApi {
+        override suspend fun getTransactions(): Response<List<TransactionResponseDto>> {
+            transactionFailure?.let { throw it }
+            transactionHook()
+            return transactionResponse
+        }
+
+        override suspend fun getBudgets(): Response<List<BudgetResponseDto>> = budgetResponse
+        override suspend fun getTransaction(id: Long): Response<TransactionResponseDto> = error("unused")
+        override suspend fun createTransaction(request: CreateTransactionRequestDto): Response<TransactionResponseDto> = error("unused")
+        override suspend fun updateTransaction(id: Long, request: UpdateTransactionRequestDto): Response<TransactionResponseDto> = error("unused")
+        override suspend fun deleteTransaction(id: Long, bookKey: String, mutationId: UUID, expectedVersion: Long): Response<Unit> = error("unused")
+        override suspend fun setBudget(request: SetBudgetRequestDto): Response<BudgetResponseDto> = error("unused")
+        override suspend fun deleteBudget(categoryCode: String, bookKey: String, mutationId: UUID, expectedVersion: Long): Response<BudgetDeleteResponseDto> = error("unused")
+        override suspend fun getCategories(): Response<List<CategoryResponseDto>> = error("unused")
+    }
+
+    private companion object {
+        const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
+        const val LEGACY_DATABASE = "account_book_db"
+        const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000810"
+        const val USER_A = "00000000-0000-4000-8000-000000000811"
+        const val USER_B = "00000000-0000-4000-8000-000000000812"
+        const val CLIENT_1 = "00000000-0000-4000-8000-000000000821"
+        const val CLIENT_2 = "00000000-0000-4000-8000-000000000822"
+        const val CLIENT_3 = "00000000-0000-4000-8000-000000000823"
+        const val CLIENT_4 = "00000000-0000-4000-8000-000000000824"
+        const val CLIENT_5 = "00000000-0000-4000-8000-000000000825"
+        const val CLIENT_6 = "00000000-0000-4000-8000-000000000826"
+        const val LOCAL_CREATE = "00000000-0000-4000-8000-000000000831"
+        const val LOCAL_UPDATE = "00000000-0000-4000-8000-000000000832"
+        const val LOCAL_DELETE = "00000000-0000-4000-8000-000000000833"
+        const val LOCAL_UNPROVEN_DELETE = "00000000-0000-4000-8000-000000000834"
+        const val LOCAL_CONFLICT = "00000000-0000-4000-8000-000000000835"
+        const val LOCAL_MISSING_UPDATE = "00000000-0000-4000-8000-000000000836"
+        const val MUTATION_ID = "00000000-0000-4000-8000-000000000841"
+        const val PERSONAL = "personal"
+        const val CATEGORY = "expense.food"
+    }
+}
+
+private fun <T> errorResponse(code: Int): Response<T> = Response.error(
+    code,
+    "{}".toResponseBody("application/json".toMediaType()),
+)
