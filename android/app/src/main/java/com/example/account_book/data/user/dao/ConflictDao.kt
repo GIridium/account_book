@@ -15,6 +15,9 @@ interface ConflictDao {
     @Query("SELECT * FROM conflicts WHERE conflictId = :conflictId")
     suspend fun findById(conflictId: UUID): ConflictEntity?
 
+    @Query("SELECT * FROM conflicts WHERE operationId = :operationId")
+    suspend fun findByOperationId(operationId: UUID): ConflictEntity?
+
     @Query("SELECT * FROM conflicts WHERE bookKey = :bookKey ORDER BY createdAt, conflictId")
     suspend fun findByBook(bookKey: String): List<ConflictEntity>
 

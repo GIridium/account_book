@@ -1,0 +1,42 @@
+package com.example.account_book.sync
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal fun interface PushTask {
+    suspend fun run(): PushBatchResult
+}
+
+internal class SyncCoordinator(
+    private val pushTask: PushTask,
+) {
+    private val mutex = Mutex()
+    private var active: CompletableDeferred<PushBatchResult>? = null
+
+    suspend fun trigger(source: SyncTrigger): PushBatchResult {
+        val joined = mutex.withLock {
+            active?.let { return@withLock Flight(it, false) }
+            Flight(CompletableDeferred<PushBatchResult>().also { active = it }, true)
+        }
+        if (joined.leader) {
+            try {
+                joined.result.complete(pushTask.run())
+            } catch (failure: Throwable) {
+                joined.result.completeExceptionally(failure)
+            } finally {
+                mutex.withLock {
+                    if (active === joined.result) active = null
+                }
+            }
+        }
+        return joined.result.await()
+    }
+
+    override fun toString(): String = "SyncCoordinator(redacted)"
+
+    private class Flight(
+        val result: CompletableDeferred<PushBatchResult>,
+        val leader: Boolean,
+    )
+}

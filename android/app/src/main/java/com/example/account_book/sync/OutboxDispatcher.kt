@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.account_book.data.user.SyncAttemptState
 import com.example.account_book.data.user.SyncOperationStatus
 import com.example.account_book.data.user.entity.SyncOperationEntity
+import com.example.account_book.data.user.UserDatabase
 import com.example.account_book.di.UserSessionComponent
 import java.util.UUID
 
@@ -56,6 +57,28 @@ internal class OutboxDispatcher(
             check(database.syncOperations().recordTerminalFailure(operationId, status, safeErrorCategory) == 1) {
                 "OUTBOX_TERMINAL_METADATA_RACE"
             }
+        }
+    }
+
+    internal suspend fun <T> completeFrozen(
+        operation: SyncOperationEntity,
+        block: suspend (UserDatabase, SyncOperationEntity) -> T,
+    ): T = transactionForFrozen(operation) { database, current ->
+        val result = block(database, current)
+        check(database.syncOperations().deleteByOperationId(current.operationId) == 1) {
+            "OUTBOX_COMPLETION_RACE"
+        }
+        result
+    }
+
+    internal suspend fun <T> transactionForFrozen(
+        operation: SyncOperationEntity,
+        block: suspend (UserDatabase, SyncOperationEntity) -> T,
+    ): T = withCurrentDatabase { database ->
+        database.withTransaction {
+            val current = requireNotNull(database.syncOperations().findByOperationId(operation.operationId))
+            check(current == operation) { "OUTBOX_FROZEN_OPERATION_CHANGED" }
+            block(database, current)
         }
     }
 
