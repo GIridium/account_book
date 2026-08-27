@@ -5,8 +5,29 @@ import com.example.account_book.data.user.TransactionRepository
 import com.example.account_book.data.user.BudgetRepository
 import com.example.account_book.data.user.CategoryRepository
 import com.example.account_book.network.api.BusinessApi
+import com.example.account_book.data.user.ConflictResolutionStatus
+import com.example.account_book.data.user.SyncOperationStatus
+import com.example.account_book.sync.CompleteSnapshotValidator
+import com.example.account_book.sync.ConflictRepository
+import com.example.account_book.sync.OutboxDispatcher
+import com.example.account_book.sync.PullAuthenticationState
+import com.example.account_book.sync.PullEngine
+import com.example.account_book.sync.PullTask
+import com.example.account_book.sync.PushEngine
+import com.example.account_book.sync.PushTask
+import com.example.account_book.sync.RetryPolicy
+import com.example.account_book.sync.SnapshotMerger
+import com.example.account_book.sync.SyncCoordinator
+import com.example.account_book.sync.SyncTrigger
+import com.example.account_book.ui.sync.PersistentSyncSummary
+import com.example.account_book.ui.sync.SyncUiEvent
+import com.example.account_book.ui.sync.SyncUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 internal class UserSessionComponent(
     private val canonicalUserId: String,
@@ -38,17 +59,84 @@ internal class UserSessionComponent(
     }
 
     fun personalBookRuntime(businessApi: BusinessApi, authenticatedUserId: () -> String?): PersonalBookRuntime = synchronized(lock) {
+        personalBookRuntime(
+            businessApi = businessApi,
+            currentAuthentication = {
+                authenticatedUserId()?.let { PullAuthenticationState(it, 1L) }
+            },
+            isOnline = { true },
+            onReauthenticationRequired = {},
+        )
+    }
+
+    fun personalBookRuntime(
+        businessApi: BusinessApi,
+        currentAuthentication: () -> PullAuthenticationState?,
+        isOnline: () -> Boolean,
+        onReauthenticationRequired: suspend () -> Unit,
+    ): PersonalBookRuntime = synchronized(lock) {
         databaseHandle()
-        runtime ?: PersonalBookRuntime(
-            transactionRepository(),
-            budgets ?: BudgetRepository(this).also { budgets = it },
-            categories ?: CategoryRepository(this, businessApi, authenticatedUserId).also { categories = it },
-        ).also { runtime = it }
+        runtime ?: run {
+            val dispatcher = OutboxDispatcher(
+                this,
+                RetryPolicy(1_000L, 60_000L, 100) { Random.nextInt(0, 1_001) },
+            )
+            val validator = CompleteSnapshotValidator()
+            val conflicts = ConflictRepository(
+                dispatcher = dispatcher,
+                component = this,
+                businessApi = businessApi,
+                validator = validator,
+                currentAuthentication = currentAuthentication,
+                isOnline = isOnline,
+            )
+            val push = PushEngine(
+                component = this,
+                businessApi = businessApi,
+                dispatcher = dispatcher,
+                conflicts = conflicts,
+                authenticatedUserId = { currentAuthentication()?.canonicalUserId },
+            )
+            val merger = SnapshotMerger(this, currentAuthentication)
+            val pull = PullEngine(this, businessApi, validator, merger, currentAuthentication)
+            lateinit var coordinator: SyncCoordinator
+            coordinator = SyncCoordinator(
+                pullTask = PullTask { pull.pullCompleteSnapshots() },
+                pushTask = PushTask { push.pushAvailable() },
+                persistentSummary = {
+                    val database = databaseHandle().database()
+                    val unresolved = database.conflicts().findByBook("personal")
+                        .count { it.resolutionStatus == ConflictResolutionStatus.UNRESOLVED }
+                    val failures = database.syncOperations().findByBook("personal").count {
+                        it.status == SyncOperationStatus.RETRYABLE_FAILURE ||
+                            it.status == SyncOperationStatus.PERMANENT_FAILURE
+                    }
+                    PersistentSyncSummary(unresolved, failures)
+                },
+                scope = scope,
+                onReauthenticationRequired = onReauthenticationRequired,
+                authenticationAvailable = {
+                    currentAuthentication()?.canonicalUserId == canonicalUserId
+                },
+                initiallyOnline = isOnline(),
+            )
+            PersonalBookRuntime(
+                transactionRepository(),
+                budgets ?: BudgetRepository(this).also { budgets = it },
+                categories ?: CategoryRepository(
+                    this,
+                    businessApi,
+                    { currentAuthentication()?.canonicalUserId },
+                ).also { categories = it },
+                PersonalSyncRuntime(coordinator, conflicts, scope),
+            )
+        }.also { runtime = it }
     }
 
     fun blockNewReferencesAndStopScope() = synchronized(lock) {
         if (!acceptingReferences) return@synchronized
         acceptingReferences = false
+        runtime?.sync?.revoke()
         scope.cancel()
     }
 
@@ -71,4 +159,30 @@ internal class PersonalBookRuntime internal constructor(
     val transactions: TransactionRepository,
     val budgets: BudgetRepository,
     val categories: CategoryRepository,
+    val sync: PersonalSyncRuntime,
 ) { override fun toString() = "PersonalBookRuntime(redacted)" }
+
+internal class PersonalSyncRuntime internal constructor(
+    private val coordinator: SyncCoordinator,
+    val conflicts: ConflictRepository,
+    private val scope: CoroutineScope,
+) {
+    val state: StateFlow<SyncUiState> = coordinator.state
+    val events: SharedFlow<SyncUiEvent> = coordinator.events
+
+    fun request(source: SyncTrigger) {
+        scope.launch { runCatching { coordinator.synchronize(source) } }
+    }
+
+    fun networkChanged(online: Boolean) {
+        scope.launch {
+            val recovered = coordinator.setOnline(online)
+            if (recovered) runCatching { coordinator.synchronize(SyncTrigger.NETWORK_RECOVERED) }
+        }
+    }
+
+    fun refreshPersistentState() { scope.launch { coordinator.refreshPersistentState() } }
+    fun requireReauthentication() { scope.launch { coordinator.requireReauthentication() } }
+    fun revoke() = coordinator.revoke()
+    override fun toString(): String = "PersonalSyncRuntime(redacted)"
+}

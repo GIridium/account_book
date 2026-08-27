@@ -2,6 +2,9 @@ package com.example.account_book.di
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import com.example.account_book.auth.AndroidConnectivityObserver
 import com.example.account_book.auth.AuthCoordinator
@@ -14,6 +17,8 @@ import com.example.account_book.network.client.ControlledApiClients
 import com.example.account_book.network.client.SessionRefreshRecovery
 import com.example.account_book.security.CredentialStore
 import com.example.account_book.security.DeviceIdentityStore
+import com.example.account_book.sync.PullAuthenticationState
+import com.example.account_book.sync.SyncTrigger
 import com.example.account_book.ui.auth.AuthUiCredentialStore
 import com.example.account_book.ui.auth.AuthUiDependencies
 import com.example.account_book.ui.auth.AuthUiStateMachine
@@ -32,6 +37,10 @@ internal class AppContainer(
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
+    private val connectivityObserver = AndroidConnectivityObserver(applicationContext)
+    private val connectivityManager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private var networkCallbackRegistered = false
+    @Volatile private var activeRuntime: PersonalBookRuntime? = null
     private val tokenCoordinator = TokenCoordinator()
     private val credentialStore = CredentialStore.create(applicationContext)
     private val databaseManager = UserDatabaseManager.create(applicationContext)
@@ -51,7 +60,7 @@ internal class AppContainer(
     }
     private val bootstrapCoordinator = BootstrapCoordinator(
         credentialStore = credentialStore,
-        connectivityObserver = AndroidConnectivityObserver(applicationContext),
+        connectivityObserver = connectivityObserver,
         refreshRecovery = refreshRecovery,
         authCoordinator = authCoordinator,
     )
@@ -64,8 +73,21 @@ internal class AppContainer(
         check(component.ownerMatches(expected) && component.databaseHandle().userId == expected) {
             "AUTHENTICATED_IDENTITY_MISMATCH"
         }
-        component.personalBookRuntime(clients().businessApi) {
-            tokenCoordinator.authorizationSnapshot()?.canonicalUserId
+        component.personalBookRuntime(
+            businessApi = clients().businessApi,
+            currentAuthentication = {
+                tokenCoordinator.authorizationSnapshot()?.let {
+                    PullAuthenticationState(it.canonicalUserId, it.generation)
+                }
+            },
+            isOnline = connectivityObserver::isOnline,
+            onReauthenticationRequired = {
+                runCatching { authCoordinator.lockCurrentSession() }
+            },
+        ).also { runtime ->
+            activeRuntime = runtime
+            runtime.sync.networkChanged(connectivityObserver.isOnline())
+            runtime.sync.request(SyncTrigger.AUTHENTICATED)
         }
     }
 
@@ -113,11 +135,22 @@ internal class AppContainer(
 
     fun start() {
         if (started.compareAndSet(false, true)) {
+            registerNetworkCallback()
             applicationScope.launch { bootstrapCoordinator.bootstrap() }
         }
     }
 
+    fun onForeground() {
+        activeRuntime?.sync?.request(SyncTrigger.FOREGROUND)
+    }
+
     override fun close() {
+        activeRuntime?.sync?.revoke()
+        activeRuntime = null
+        if (networkCallbackRegistered) {
+            runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
         applicationScope.cancel()
         refreshScope.cancel()
         synchronized(this) {
@@ -138,6 +171,28 @@ internal class AppContainer(
     }
 
     override fun toString(): String = "AppContainer(redacted)"
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        try {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        } catch (_: SecurityException) {
+            activeRuntime?.sync?.networkChanged(connectivityObserver.isOnline())
+        }
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            activeRuntime?.sync?.networkChanged(online)
+        }
+
+        override fun onLost(network: Network) {
+            activeRuntime?.sync?.networkChanged(connectivityObserver.isOnline())
+        }
+    }
 
     private companion object {
         const val DEBUG_EMULATOR_ORIGIN = "http://10.0.2.2:8080/"

@@ -411,3 +411,14 @@
 - 哨兵退役：正常启动和完整测试不再创建 `account_book_db`；Detector 单测只在 Cutover 沙箱 try/finally 临时创建、验证并删除 marker。两轮前后数据库、sidecar、临时 marker、包装材料、临时文件和 test alias 均归零。
 - Stable：包 metadata 不变；Git 分支 `feature/android-auth`，HEAD/ref 均保持 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。未连接真实服务或操作外部基础设施。
 - 完整证据：`docs/android-auth/evidence/task-19-ordered-frozen-outbox.md`。未 push/merge/amend；Task 20 未开始。
+
+## 2026-08-27 — Task 22 同步状态、失败与冲突 UI
+
+- 开始 HEAD：`4b73d95adc95b4ce1da8fed9d9646394fceef8c1`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Stable Git 固定门禁通过。
+- 真实状态来源：`Syncing`、`Success`、`PartialFailure`、`Failed`和 `Conflict` 只由 Task 20 Push、Task 21 Pull 及当前用户加密 Room 中的持久失败/冲突产生；`Offline` 只来自经验证的网络能力。Token 恢复成功、登录成功或普通联网不会伪造业务同步成功。一次性完成事件不 replay，成功状态短暂显示后回到 Idle。
+- 触发与隔离：认证完成、回前台、网络恢复和本地写入只请求现有 single-flight `SyncCoordinator`。退出、锁定、A→B 切换或组件撤销会清除旧内存状态并拒绝迟到事件/响应；未新增客户端、认证实现、持久化或全局事件框架。
+- 冲突解决：只在用户明确点击后，Transaction 使用现有单项 GET，Budget 完整读取并验证全列表。离线、404、401、非 2xx、解析/字段/重复身份错误及 stale 用户/组件/数据库/generation 全部保留原冲突、业务记录和 Outbox。保留本地会使用刚验证的 server version 创建新 operationId/mutationId；采用服务器版本不产生 Outbox；两者均在单一 Room transaction 内变更。同一冲突并发操作只有一个成功，新 mutation 再次 409 会形成新冲突而不自动循环。
+- UI：正常 Idle 不显示常驻“已联网”；离线保留个人账本本地操作并显示待同步语义。持久失败和当前用户冲突可在页面重建后重新读取；状态有文本/可访问语义，不只依赖颜色，不显示 Token、userId、完整 payload、数据库路径或原始响应/异常。
+- 验收：Task 22 状态 JVM 6/6，Compose UI 4/4，冲突解决 9/9，Task 20/21 Room 回归 15/15；完整 JVM 125/125。Debug、Release、test APK 构建成功，Release 未安装。唯一一轮完整 instrumentation 共 60 项：59 项通过，新增的“新 mutation 再次 409”用例因测试夹具使用不可发送的占位 normalized payload 被现有冻结校验拒绝；更正为真实规范化 payload 后该用例 1/1、完整冲突类 9/9 和同步 Compose 类 4/4 定向通过，未机械重跑其他已通过项。
+- 冻结与清理：Cutover `databases` 目录无测试 DB、sidecar 或已退役 `account_book_db` marker，冲突测试前后均证明 Task 测试 alias 为零。Stable 包 metadata 前后一致，Stable Git HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711`且工作区干净。未连接真实后端/SMTP，未修改 Room schema、后端或同步协议。
+- Task 25 待办证据：验证 Budget DELETE 响应丢失及后续 404/快照缺失情况下不会永久滞留 Outbox。本轮未实现该待办，Task 23 未开始。

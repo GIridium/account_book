@@ -18,9 +18,15 @@ import com.example.account_book.ui.business.PersonalBookRoot
 import com.example.account_book.ui.theme.AccountBookTheme
 
 class MainActivity : ComponentActivity() {
+    private val container by lazy { (application as AccountBookApplication).appContainer }
+
+    override fun onStart() {
+        super.onStart()
+        container.onForeground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val container = (application as AccountBookApplication).appContainer
         // MaintenanceScreen( remains disconnected; Task 18 routes only through the authenticated personal runtime.
         val authViewModel = ViewModelProvider(this, AuthViewModel.Factory(container.authUiDependencies()))[AuthViewModel::class.java]
         setContent {
