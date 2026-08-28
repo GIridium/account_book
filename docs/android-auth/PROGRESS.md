@@ -422,3 +422,14 @@
 - 验收：Task 22 状态 JVM 6/6，Compose UI 4/4，冲突解决 9/9，Task 20/21 Room 回归 15/15；完整 JVM 125/125。Debug、Release、test APK 构建成功，Release 未安装。唯一一轮完整 instrumentation 共 60 项：59 项通过，新增的“新 mutation 再次 409”用例因测试夹具使用不可发送的占位 normalized payload 被现有冻结校验拒绝；更正为真实规范化 payload 后该用例 1/1、完整冲突类 9/9 和同步 Compose 类 4/4 定向通过，未机械重跑其他已通过项。
 - 冻结与清理：Cutover `databases` 目录无测试 DB、sidecar 或已退役 `account_book_db` marker，冲突测试前后均证明 Task 测试 alias 为零。Stable 包 metadata 前后一致，Stable Git HEAD/ref 保持 `d84fcb673aad75e2dee31aeda13bf140eb653711`且工作区干净。未连接真实后端/SMTP，未修改 Room schema、后端或同步协议。
 - Task 25 待办证据：验证 Budget DELETE 响应丢失及后续 404/快照缺失情况下不会永久滞留 Outbox。本轮未实现该待办，Task 23 未开始。
+
+## 2026-08-28 — Task 24 Android 分层验收、故障注入与秘密扫描
+
+- 开始 HEAD：`a8727ae9b7210b8b76edd9a17612fba476cf1e2f`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Stable Git 固定门禁通过。
+- 覆盖索引：TM-001～TM-070 共 70 条全部逐项映射。47 条由既有 Android 测试完整覆盖，8 条由本轮新增组合测试强化，15 条主要留给 Task 25；共有 26 条仍包含真实跨端、Fake SMTP、postgres-test、正式 E2E 或真机性能余项。
+- 新增组合证明：无凭据冷启动零 Refresh/零数据库；离线凭据保持 LockedOffline，组件重建并恢复联网后只有 matching owner 的成功 Refresh 才打开一个对应加密数据库；错误 owner 不开库、不覆盖凭据。A→B 切换后数据库、Repository、Outbox、冲突和同步 UI 状态联合隔离，stale 引用 fail closed。
+- 故障注入：既有 Fake、MockWebServer、原子文件和加密 Room 回归覆盖超时/连接/截断、401/429/409/5xx、Refresh/Push 响应丢失、Pull 部分成功、Room 回滚、CredentialStore 发布/损坏、SQLCipher 错误密钥/损坏库、迟到响应与组件重建；全部通过。
+- 验收：新增 JVM 4/4、新增 instrumentation 5/5；完整 JVM 137/137；Debug/Release/test APK 构建成功；完整 Cutover instrumentation 69/69，无跳过、无失败。Release 只构建未安装。
+- 秘密扫描：受控 fixture 存在时非零退出且只报告类别/规则/脱敏位置，删除后真实源码与测试报告扫描退出 0；Cutover Debug COLD 启动后采集当前 PID 的 4,686-byte Logcat，最终扫描退出 0。未读取真实 `.env`，未扫描无关缓存或系统目录。
+- 清理与冻结：Cutover `account_book_db`、测试数据库、sidecar、测试包装目录、fixture 和 test alias 均归零；正常启动未创建用户数据库。Stable metadata SHA-256 为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`，与既有冻结证据一致；Stable 分支 `feature/android-auth`、HEAD/ref `d84fcb673aad75e2dee31aeda13bf140eb653711`、工作区干净。
+- 范围：没有修改生产代码、产品行为、Room schema、同步协议、后端、设计或计划；未连接真实后端/SMTP，未操作 Docker/PostgreSQL/Redis。Task 25 保留“验证Budget DELETE响应丢失后的最终收敛，不允许Outbox永久滞留。”，本轮未开始 Task 25。
