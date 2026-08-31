@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "gitSha": "1733c60c99bcaa040fa564269d860eb9bee5c782",
+  "command": ".\\gradlew.bat test --tests \"com.example.app.auth.Task25DeviceBackendHarnessTest\" --rerun-tasks",
+  "environment": {
+    "task25DeviceE2e": true,
+    "emulatorSerial": "emulator-5554",
+    "physicalSerial": "44XUN25113G07005",
+    "mail": "FakeEmailSender",
+    "backend": "loopback isolated postgres-test schema"
+  },
+  "startUtc": "2026-08-31T10:33:04.0324906Z",
+  "endUtc": "2026-08-31T10:34:53.1501590Z",
+  "exitCode": 0,
+  "summary": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "junitFiles": [
+    {
+      "file": "TEST-com.example.app.auth.Task25DeviceBackendHarnessTest.xml",
+      "sha256": "c7c07ac621dc0b7a6fe24934ebf41151106e9099926fc4a1435a29dc1a3bfae3"
+    }
+  ],
+  "testcases": [
+    {
+      "class": "com.example.app.auth.Task25DeviceBackendHarnessTest",
+      "testcase": "emulator and physical device use the real isolated backend with fake mail()",
+      "status": "passed"
+    }
+  ]
+}

@@ -98,3 +98,16 @@ android/scripts/check-sensitive-output.ps1 -Mode Scan
 - Task 26 文档执行 UTF-8 无 BOM、尾随空白、占位符、秘密和 `git diff --check` 检查；最终提交后同一范围命令须再次复核，并在 Task 26 最终报告中记录完整 SHA。
 
 发布结论：Task 11A～25 的计划实现与本地验收已经完成，Task 26 文档同步完成；但 `LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 均未取得产品数据处置决定，继续阻断公开发布。本分支不得自行合入 `feature/android-auth`。
+
+## 终局审计修复复验
+
+基线为 `7a8a2a0d62fc29e6f2980325ad5e99b1b29d58fd`，P2 代码提交为 `1733c60c99bcaa040fa564269d860eb9bee5c782`。
+
+- Token 响应校验统一到 `auth.requireValidRawToken`。`AccessSession.create` 自身拒绝空、纯空白、前后/内部空白、控制字符、CR/LF、大小写任意 `Bearer ` 前缀及超过 8 KiB UTF-8 的 Token；登录/邮箱验证在保存 Refresh、开始认证或开库前校验 Access 与 Refresh，Refresh recovery 复用同一入口。正常 JWT 形 Access 与 opaque Refresh 继续通过。
+- `SyncCoordinator` 以单调 LOCAL_WRITE epoch 覆盖运行中写入。Push 后 Pull 阻塞期间的写入触发串行补跑，多次写入合并为一轮；补跑期间再次写入不会丢失；最大并行 flight 为 1；只有最终 quiet cycle 发布 Success。offline 等待既有网络恢复，close/revoke 丢弃待补跑且不启动新 cycle。
+- 红灯基线：修复前 `AccessSessionTokenValidationTest.accessSessionRejectsEveryInvalidRawAccessTokenForm` 失败，`SyncUiStateTest.localWritesAfterPushAreCoveredBySerializedQuietCycleBeforeSuccess` 超时。绿灯：定向 Token/Authenticator/Sync JVM 通过，`AuthErrorDisclosureInstrumentedTest` 5/5 通过，非法响应下凭据保存、认证开始、认证完成和数据库打开计数均为 0。
+- 后端完整测试两轮均为 162 tests、0 failures、0 errors、1 skipped；唯一 skipped 为未设置 `TASK25_DEVICE_E2E=true` 的 harness。随后显式 Device E2E 为 1 test、0 failures/errors/skipped，模拟器与真机均真实执行。机器结果见 [backend-round-2.json](reports/backend-round-2.json) 和 [device-e2e.json](reports/device-e2e.json)。
+- Android 完整 JVM 为 145 tests、0 failures/errors/skipped；Debug、Release、Debug test APK 构建成功，Release 只构建未安装；完整模拟器 instrumentation XML 为 89 tests、0 failures/errors、6 skipped，均为已由显式 Device harness 覆盖的参数门禁项。
+- 最终 8080 无监听、两设备 ADB reverse 为空；两设备 Cutover `databases` 目录为空，数据库包装目录为空或不存在，仅保留正常的 install device identity。源码、JUnit/Android 输出与机器报告秘密扫描通过。
+- TM-010、TM-021、TM-042、TM-043 已按最终树真实类/方法重映射并删除不存在的旧类名。TM-042 的 Android `503 -> awaitEmailVerification` 分支没有独立直接测试，现明确记录为非阻断追踪缺口。
+- Room schema version 1、V1～V5 migration、后端生产代码、Stable Git 与 Stable 包 metadata 均未变化。两个 Legacy 发布门禁继续未解决；本次没有实现、弱化或关闭它们。

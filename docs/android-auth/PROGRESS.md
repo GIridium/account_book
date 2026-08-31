@@ -462,3 +462,15 @@
 - `LEGACY_DEFAULT_USER_REMOVAL`：未解决并阻断公开发布；Task 26 不删除或修改 LEGACY `default_user`，等待独立后端设计、测试、migration/数据处置验收。
 - 下一步：暂停并等待最终复审和安全整合指令；不得自行合入 `feature/android-auth`。
 - 未 push、merge、rebase、reset 或 amend。
+
+## 2026-08-31 — 终局审计 P2/P3 修复
+
+- 基线 HEAD：`7a8a2a0d62fc29e6f2980325ad5e99b1b29d58fd`；P2 代码提交：`1733c60c99bcaa040fa564269d860eb9bee5c782`。
+- Token 门禁：`requireValidRawToken` 成为登录、邮箱验证、Refresh 与 `AccessSession.create` 共用的唯一响应 Token 校验入口；非法 Access/Refresh 在凭据保存、认证完成和数据库打开前 fail closed，且不泄漏原值。
+- 同步补跑：`SyncCoordinator` 使用单调 LOCAL_WRITE epoch；运行中写入由同一 single-flight 串行补跑覆盖，多个写入合并，补跑期间新增写入继续保留，最终 quiet cycle 前不完成等待者或发布 Success；offline、close、revoke 不立即错误补跑。
+- 红灯与绿灯：修复前 `AccessSessionTokenValidationTest` 接受非法 Token，`SyncUiStateTest.localWritesAfterPushAreCoveredBySerializedQuietCycleBeforeSuccess` 超时；修复后定向 JVM、Authenticator 回归及模拟器认证 instrumentation 5/5 通过。完整 Android JVM 为 145 tests、0 failures/errors/skipped；完整模拟器 instrumentation XML 为 89 tests、0 failures/errors、6 个显式 E2E 条件跳过。
+- 完整验收：后端 `--rerun-tasks` 两轮均为 162 tests、0 failures/errors、1 个设计条件跳过；随后 `TASK25_DEVICE_E2E=true` 显式 harness 为 1/1、0 skipped，覆盖模拟器、TGR-W10 真机、Fake 邮件、双设备冲突/Session 与冷启动/StrictMode。Debug、Release、test APK 均构建成功，Release 未安装。
+- P3 追踪：删除三项不存在的旧测试类映射，TM-010/021/042/043 改为最终树中真实类和方法。TM-042 仅有后端失败持久状态及状态机合法性直接证明，Android `503 -> awaitEmailVerification` 分支明确保留为非阻断追踪缺口，不再误报完成。
+- 机器证据：`docs/android-auth/evidence/reports/backend-round-2.json` 与 `device-e2e.json` 保存执行 SHA、命令、UTC 时间、exit code、汇总、testcase 状态及原始 JUnit XML SHA-256；不保存系统输出正文或秘密。
+- 冻结：Room schema version 1、V1～V5 migration、后端生产代码和 Stable 均零变化。`LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 仍未解决并阻断公开发布。
+- 未 push、merge、rebase 或 amend；不得自行快进 `feature/android-auth`。

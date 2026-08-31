@@ -13,7 +13,7 @@
 | TM-007 | 弱网冷启动 | MockWebServer + instrumentation | 超时可取消、无重复刷新、状态和重试入口正确 | 是 |
 | TM-008 | 前台断网继续记账 | Room instrumentation + UI | 当前用户个人账本 CRUD 成功并进入 outbox | 是 |
 | TM-009 | 离线进程被杀 | instrumentation | 下次启动重新走冷启动规则，不直接打开旧库 | 是 |
-| TM-010 | Keystore AES-GCM | Android instrumentation | 正确解密；篡改、错误 alias、错误 AAD 安全失败 | 是 |
+| TM-010 | Keystore AES-GCM | Android JVM + instrumentation | `KeystoreAesGcmTest#purposeAliasAadAndCipherTypeCannotBeInterchanged`、`#encryptionUsesFreshIvAndStrictVersionedEnvelope` 与 `KeystoreStorageInstrumentedTest#realKeystoreAtomicCredentialsAndDeviceIdentityFailSafelyAndLeaveNoSecretsInLogcat`：正确解密；篡改、错误 alias、错误 AAD 安全失败 | 是 |
 | TM-011 | Keystore 密钥丢失/失效 | Android instrumentation | 不创建替代明文，不覆盖密文，进入安全错误状态 | 是 |
 | TM-012 | Refresh Token 原子保存 | Android 单元 + 文件故障注入 | 半写不替换旧文件；保存失败不发布 Access Token | 是 |
 | TM-013 | 备份排除 | Android instrumentation + APK/规则检查 | Token、deviceId、数据库、包装密钥和身份状态不可备份/迁移 | 是 |
@@ -24,7 +24,7 @@
 | TM-018 | 精确清除本机数据 | instrumentation | 只删除当前账号 DB/WAL/SHM/outbox/数据库包装密钥 | 是 |
 | TM-019 | 旧数据库隔离 | instrumentation | 只检测 `account_book_db` 存在性，无打开、读取、上传或删除 | 是 |
 | TM-020 | 金额精度 | Android/后端单元测试 | 分值 Long 与 BigDecimal 双向精确；小数、范围和溢出拒绝 | 是 |
-| TM-021 | categoryCode | 后端 PostgreSQL migration/integration + Android 单元 | code 稳定唯一，Android 不依赖数据库 categoryId | 是 |
+| TM-021 | categoryCode | 后端 PostgreSQL migration/integration + Android JVM/MockWebServer/Room | `CategoryCatalogValidatorTest#validatesOnlyExactBackendFieldsAndStableCodes`、`#rejectsDuplicatesMalformedCodesTypesNamesAndIcons`、`CategoryWireContractMockWebServerTest#categoryWireUsesExactEndpointAndFourFieldContract`、`CategoryCatalogPublisherInstrumentedTest#completePublishMakesMissingRowsInactiveAndFailureKeepsPreviousCatalog`：code 稳定唯一，Android 不依赖数据库 categoryId | 是 |
 | TM-022 | V1–V5 迁移 | 后端 PostgreSQL migration | 空库与 V1–V4 历史库升级成功，V1–V4 checksum 不变 | 是 |
 | TM-023 | 创建幂等 | 后端 integration | 同 userId/clientTransactionId 重复请求只产生一条账单 | 是 |
 | TM-024 | 幂等内容冲突 | 后端 integration | 同幂等标识不同内容返回稳定 409，不覆盖原数据 | 是 |
@@ -34,7 +34,7 @@
 | TM-028 | 本地写/outbox 原子性 | Room instrumentation | 故障前后业务实体与 outbox 同时提交或同时回滚 | 是 |
 | TM-029 | outbox 顺序与重启 | Room instrumentation | sequence 稳定；重启后同实体不越过前序失败，独立实体仍可继续 | 是 |
 | TM-030 | 错误账号同步防护 | Android instrumentation | userId 不一致立即锁库并停止，零业务上传 | 是 |
-| TM-031 | 并发同步触发 | Android 单元 | 登录、前台、网络、本地变更并发只运行一个同步任务 | 是 |
+| TM-031 | 并发同步触发 | Android 单元 | `PartialEntitySnapshotTest#concurrentTriggersShareOnePushAndPullCycle` 与 `PushEngineMockWebServerTest#concurrentNonLocalTriggersJoinOnePushFlight` 证明普通触发共享一个 flight；`SyncUiStateTest#localWritesAfterPushAreCoveredBySerializedQuietCycleBeforeSuccess` 证明运行中本地写入由串行 quiet-cycle 补跑覆盖 | 是 |
 | TM-032 | 并发 401 | MockWebServer | 多请求只调用一次 refresh，等待者最多各重试一次 | 是 |
 | TM-033 | refresh 递归/无限 401 | MockWebServer | refresh 401 直接要求登录，无递归和无限循环 | 是 |
 | TM-034 | Refresh 响应丢失 | MockWebServer + Android 单元 | 不重放旧 Token，安全退出到重新登录 | 是 |
@@ -45,8 +45,8 @@
 | TM-039 | 第六台设备 | 后端 integration | 最久未使用有效 Session 在同事务被撤销，最终为五个 | 是 |
 | TM-040 | 多设备并发登录 | 后端 PostgreSQL 并发 integration | 数据库锁/事务下最终有效 Session 不超过五个 | 是 |
 | TM-041 | Session 撤销语义 | 后端 integration | Refresh 立即失效；已签 Access Token 仍最多有效 15 分钟 | 是 |
-| TM-042 | 注册初次邮件失败 | Android MockWebServer + Compose UI | 进入待验证流程并可重发，不盲目重复注册 | 是 |
-| TM-043 | 验证与重置语义 | 端到端 | 邮箱验证自动登录；密码重置不自动登录 | 是 |
+| TM-042 | 注册初次邮件失败 | 后端 integration + Android 状态机 | `AuthRegistrationApiTest#mail failure returns 503 while pending user and challenge remain` 精确证明后端失败后 pending user/challenge 保留；`AuthCoordinatorTest#sevenStatesAreExplicitAndIllegalTransitionsFailClosed` 证明 AwaitingEmailVerification 合法转换。Android `AuthViewModel` 的 503 分支尚无独立直接测试，证据状态为部分，不能以不存在的测试类宣称关闭 | 是 |
+| TM-043 | 验证与重置语义 | Android instrumentation + backend integration + 显式 Device E2E | `AuthErrorDisclosureInstrumentedTest#genericAcceptedFlowsIgnoreServerMessageAndVerificationSuccessUsesExactOwnerGate`、`PasswordFlowApiTest#reset consumes challenge revokes all sessions and does not return tokens`、`EndToEndDeviceTest#realBackendRegistrationRefreshDatabaseGateAndBusinessCrud`：验证响应进入精确 owner 认证门；重置只返回 204，后续必须显式登录 | 是 |
 | TM-044 | 离线退出三选项 | Compose UI + instrumentation | 锁定、本机退出、取消各自产生准确后置状态和文案 | 是 |
 | TM-045 | 在线当前设备退出 | 端到端 | 服务端当前 Session 撤销，本机凭据清除，数据库关闭保留 | 是 |
 | TM-046 | 退出全部设备 | 端到端 | 只在服务端成功时宣称完成，本机安全关闭 | 是 |

@@ -35,7 +35,7 @@ class PushEngineMockWebServerTest {
     }
 
     @Test
-    fun concurrentTriggersJoinOnePushFlight() = runBlocking {
+    fun concurrentNonLocalTriggersJoinOnePushFlight() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var runs = 0
@@ -51,13 +51,11 @@ class PushEngineMockWebServerTest {
         entered.await()
         val foreground = async { coordinator.trigger(SyncTrigger.FOREGROUND) }
         val network = async { coordinator.trigger(SyncTrigger.NETWORK_RECOVERED) }
-        val localWrite = async { coordinator.trigger(SyncTrigger.LOCAL_WRITE) }
         release.complete(Unit)
 
         assertSame(expected, login.await())
         assertSame(expected, foreground.await())
         assertSame(expected, network.await())
-        assertSame(expected, localWrite.await())
         assertEquals(1, runs)
     }
 

@@ -133,11 +133,11 @@ class ApprovedOriginInterceptorTest {
             "x".repeat(8 * 1024 + 1),
         )
         invalid.forEach { token ->
-            val clients = clients(token)
             val failure = checkNotNull(runCatching {
+                val clients = clients(token)
                 clients.authorizedClient.newCall(Request.Builder().url(BASE_ORIGIN + "probe").build()).execute()
             }.exceptionOrNull()) { "Invalid token unexpectedly reached network" }
-            assertTrue(failure.message in setOf("ACCESS_TOKEN_REQUIRED", "INVALID_ACCESS_TOKEN"))
+            assertTrue(failure.message in setOf("ACCESS_TOKEN_REQUIRED", "INVALID_ACCESS_TOKEN", "INVALID_TOKEN"))
             if (!token.isNullOrEmpty()) assertFalse(failure.toString().contains(token))
         }
         assertEquals(0, server.requestCount)

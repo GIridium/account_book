@@ -1,0 +1,972 @@
+{
+  "schemaVersion": 1,
+  "gitSha": "1733c60c99bcaa040fa564269d860eb9bee5c782",
+  "command": ".\\gradlew.bat test --rerun-tasks",
+  "startUtc": "2026-08-31T10:14:35.3094688Z",
+  "endUtc": "2026-08-31T10:15:56.5505566Z",
+  "exitCode": 0,
+  "summary": {
+    "tests": 162,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "junitFiles": [
+    {
+      "file": "TEST-com.example.app.ApplicationTest.xml",
+      "sha256": "2f8910f82637a1e3473ae515448ba9f5f53cb8ee3f2accffbd132b4cab124f71"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AndroidSyncEndToEndTest.xml",
+      "sha256": "8f6457d7003a0323963335edb56cf05c8bd8304a8f17c42ba06121953beb2fd8"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthAsyncMailApiTest.xml",
+      "sha256": "d652c17ba09d76a79426f6f03d6d3346a56a051597b4e638e28c210eb4338de0"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthEmailVerificationApiTest.xml",
+      "sha256": "4eafeb96f63cb97b654e1d3a1eee17ae757d7cd18cf2cce5a0f1010880c8a85b"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthenticationAcceptanceTest.xml",
+      "sha256": "24449644f4e30fcaa94b02f98a48f5d24ea5f290f1fdd7a762ad00ab81281ec8"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthenticationSecretLeakTest.xml",
+      "sha256": "87d40af81a627f8ef9b7374c8d3cfb614857cf524a1980b8bbb9f5c5483b9180"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthLoginApiTest.xml",
+      "sha256": "ab124a8678a6504be89635476b6ca96f555243d2058f109e0c02e4a51f3aa285"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthPersistenceIntegrationTest.xml",
+      "sha256": "341423bc0373c732aeb88916f66877b5598d0034cb6d7e783158ed3722dc39ac"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthRegistrationApiTest.xml",
+      "sha256": "3f5e00a50f834292cd9fde039708f34e38b8cb582413dd65a8dc590bbaca1b68"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthSessionLimitIntegrationTest.xml",
+      "sha256": "0fae2752d7628b380a5d9bf36aa9a71900477113a109a48f5c4844525a9ce3f8"
+    },
+    {
+      "file": "TEST-com.example.app.auth.AuthSessionRevocationApiTest.xml",
+      "sha256": "62eb1687d9457c2b755d19778cb857584536f98da0efc68bb29fbe5b29035d7e"
+    },
+    {
+      "file": "TEST-com.example.app.auth.BusinessOwnershipIsolationTest.xml",
+      "sha256": "87f730bc1e9ee3b47f2b8a9d13b371cfb097c7e42039872fe92ab3ce3c9a6500"
+    },
+    {
+      "file": "TEST-com.example.app.auth.PasswordFlowApiTest.xml",
+      "sha256": "35f5db56e78eccb2f6cd504d895f89137fd0c0a468aa6477ce30f63757fc6cff"
+    },
+    {
+      "file": "TEST-com.example.app.auth.RefreshTokenApiTest.xml",
+      "sha256": "9c42df134d8ac81998239d91368bcb8fd691a8aeb26fa7f1a967b39cfbbf9113"
+    },
+    {
+      "file": "TEST-com.example.app.auth.RefreshTokenConcurrencyTest.xml",
+      "sha256": "3fdf5f37abe12dbf2f55304803c2d79861b042bbcca5252ca8163d8772dd5d9c"
+    },
+    {
+      "file": "TEST-com.example.app.auth.Task25DeviceBackendHarnessTest.xml",
+      "sha256": "2a0b14d8fba2706c823366a65771424920acceb1e4d4a93c13a978bfbaac99e6"
+    },
+    {
+      "file": "TEST-com.example.app.auth.TokenCleanupIntegrationTest.xml",
+      "sha256": "9ee1d298f07966e074f986e541f4ef996ef02c1a10575e5572bce5661b1a3190"
+    },
+    {
+      "file": "TEST-com.example.app.BudgetApiTest.xml",
+      "sha256": "9d72d27d86aa1a8f02fea92b97d279eb4e1d47c1defc6b7f9f3b4960c2836481"
+    },
+    {
+      "file": "TEST-com.example.app.BusinessMutationConcurrencyIntegrationTest.xml",
+      "sha256": "45b27e948535698e76254ca264e90cc55e73cf48a361e861fe84b8d0af727cb6"
+    },
+    {
+      "file": "TEST-com.example.app.CategoryApiTest.xml",
+      "sha256": "31c09006067985b4d8d8df76f4882487ed18148c00e3ce012eb17b065265be55"
+    },
+    {
+      "file": "TEST-com.example.app.exception.GlobalExceptionHandlerTest.xml",
+      "sha256": "09c0b0febfeaf0d88cb9dd0b70f39415971b19e1a324dbb9975e6852a7c5ec49"
+    },
+    {
+      "file": "TEST-com.example.app.migration.AndroidSyncV5MigrationTest.xml",
+      "sha256": "c13000295ed06e1b59e60947ac10da86202e8d49eb0d4f58c043c10e63870680"
+    },
+    {
+      "file": "TEST-com.example.app.migration.AuthenticationMigrationTest.xml",
+      "sha256": "5415d19af1c1534c17d0ce402b5ecaeb2a9890889a16fed9abdb1a36985985a9"
+    },
+    {
+      "file": "TEST-com.example.app.rate.AuthRateLimitCleanupIntegrationTest.xml",
+      "sha256": "c19ace9ca0710429d297fe5f25177021d028942e56f5df7edde241f8aef66f27"
+    },
+    {
+      "file": "TEST-com.example.app.rate.AuthRateLimitCleanupJobTest.xml",
+      "sha256": "981be1070fc17590816b3cd1240c0d096f87efedb0fcf97f8e4007e0fc50031d"
+    },
+    {
+      "file": "TEST-com.example.app.rate.ClientIpResolverTest.xml",
+      "sha256": "249566aee69831109cbd45e3837627fe10e957253e4d6344d77cb7b1444db822"
+    },
+    {
+      "file": "TEST-com.example.app.rate.PostgresAuthRateLimiterTest.xml",
+      "sha256": "a470030d5a61ba522e3055d3f2ca2158808947c1091e4662b5e5d38c3b614607"
+    },
+    {
+      "file": "TEST-com.example.app.security.Argon2PasswordHasherTest.xml",
+      "sha256": "90d974687588df1ae311346775c06eefe25139cab6882339c0721f593f03b9f1"
+    },
+    {
+      "file": "TEST-com.example.app.security.AuthConfigurationTest.xml",
+      "sha256": "9178890fee19350bba2da808c138febb24eecb8fc64d2157fb8152a7cca92744"
+    },
+    {
+      "file": "TEST-com.example.app.security.JwtTokenServiceTest.xml",
+      "sha256": "e68dcbaa7630b796c25f72b3fec86c0da8fda0969df16c383a8d15c982e65c95"
+    },
+    {
+      "file": "TEST-com.example.app.security.SecurityConfigTest.xml",
+      "sha256": "4afb983707b246af9c94d781bd03f82f9fecf9a249c353a0e56a293ad345e501"
+    },
+    {
+      "file": "TEST-com.example.app.service.AuthMailTaskDispatcherTest.xml",
+      "sha256": "f18c445599285b4ac755d6cd76ca30ad798ed04d313b5f3c5dc2888c11029d46"
+    },
+    {
+      "file": "TEST-com.example.app.service.IdentifierNormalizerTest.xml",
+      "sha256": "36c92f6af927a83b1c282f2a376389e3c582528c91d87ba9d83f0bbaa675970f"
+    },
+    {
+      "file": "TEST-com.example.app.service.SmtpEmailSenderTest.xml",
+      "sha256": "3dfd39ea569f074b19678ebb0496ce4554b945cef41cd2e421973a1009bd8ab5"
+    },
+    {
+      "file": "TEST-com.example.app.support.TestDatabaseTargetValidatorTest.xml",
+      "sha256": "fb21f943495e263cb8cce91d7ef90d6ccfa12d9e9f9d5f49840cad00257535f0"
+    },
+    {
+      "file": "TEST-com.example.app.TransactionApiTest.xml",
+      "sha256": "4ace5a86a80133de5f381ae9370f686304dd4099c6cf484c03208dea8c7c90f9"
+    }
+  ],
+  "testcases": [
+    {
+      "class": "com.example.app.ApplicationTest",
+      "testcase": "health endpoint should return ok()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AndroidSyncEndToEndTest",
+      "testcase": "verified Android wire identity is canonical decimal and remains stable across refresh()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthAsyncMailApiTest",
+      "testcase": "existing and missing accounts receive identical rejection response()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthAsyncMailApiTest",
+      "testcase": "resend returns before account lookup challenge creation and mail delivery()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "verify email requires email code deviceId and deviceName()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "successful verification creates exactly one active refresh token()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "resend checks shared send bucket before challenge creation and mail()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "successful verification activates user and returns token response()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "used challenge cannot verify again()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "resend invalidates prior challenge and returns generic 202()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "resend for unknown email and mail failure return same 202 body()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "fifth failed code consumes remaining attempts()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthEmailVerificationApiTest",
+      "testcase": "verification applies ip limit before challenge hmac work()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthenticationAcceptanceTest",
+      "testcase": "ordinary authenticated transaction request does not query authentication state()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthenticationAcceptanceTest",
+      "testcase": "all eleven approved authentication endpoints are mapped()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthenticationAcceptanceTest",
+      "testcase": "test rate limiter is explicit while real production bean remains available()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthenticationSecretLeakTest",
+      "testcase": "invalid refresh secret is absent from response and application logs()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthLoginApiTest",
+      "testcase": "active user logs in by normalized username and email()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthLoginApiTest",
+      "testcase": "wrong password unknown pending disabled and legacy users share one 401()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthLoginApiTest",
+      "testcase": "two devices create two independent sessions()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthLoginApiTest",
+      "testcase": "me returns current user from JWT sub()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthLoginApiTest",
+      "testcase": "login checks limit before user lookup and argon2 verification()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthPersistenceIntegrationTest",
+      "testcase": "find refresh token for update obtains one mutable row()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthPersistenceIntegrationTest",
+      "testcase": "user lookup uses normalized username or email()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthPersistenceIntegrationTest",
+      "testcase": "session revoke keeps token rows until original expiry()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthPersistenceIntegrationTest",
+      "testcase": "challenge attempt increment and consume are transactional()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthRegistrationApiTest",
+      "testcase": "limited registration performs no persistence challenge or mail work()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthRegistrationApiTest",
+      "testcase": "mail failure returns 503 while pending user and challenge remain()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthRegistrationApiTest",
+      "testcase": "concurrent normalized registrations yield one success and one generic conflict()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthRegistrationApiTest",
+      "testcase": "register returns 201 pending user and sends six digit code()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthRegistrationApiTest",
+      "testcase": "database conflict returns generic 409 without field disclosure()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthSessionLimitIntegrationTest",
+      "testcase": "same device login replaces its old session and refresh while access remains stateless()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthSessionLimitIntegrationTest",
+      "testcase": "concurrent sixth and seventh device logins commit with at most five active sessions()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthSessionLimitIntegrationTest",
+      "testcase": "sixth device evicts oldest and stable id breaks a complete timestamp tie()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthSessionRevocationApiTest",
+      "testcase": "old access token remains cryptographically valid after logout until expiry()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthSessionRevocationApiTest",
+      "testcase": "logout revokes only current session and active refresh token()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.AuthSessionRevocationApiTest",
+      "testcase": "logout all revokes every user session()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.BusinessOwnershipIsolationTest",
+      "testcase": "budgets are isolated by current user()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.BusinessOwnershipIsolationTest",
+      "testcase": "system category is shared but user category is owner only()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.BusinessOwnershipIsolationTest",
+      "testcase": "user lists only own transactions and cross user operations return 404()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.BusinessOwnershipIsolationTest",
+      "testcase": "cross user budget deletion is indistinguishable from missing budget()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.PasswordFlowApiTest",
+      "testcase": "change password verifies current password and creates a new current-device session()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.PasswordFlowApiTest",
+      "testcase": "forgot password always returns same 202 for missing user and mail failure()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.PasswordFlowApiTest",
+      "testcase": "forgot password queue rejection is generic for existing and missing accounts()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.PasswordFlowApiTest",
+      "testcase": "reset consumes challenge revokes all sessions and does not return tokens()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.PasswordFlowApiTest",
+      "testcase": "forgot and reset apply limits before challenge mail and hmac work()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenApiTest",
+      "testcase": "wrong secret for known token id does not revoke session()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenApiTest",
+      "testcase": "refresh rotates active token and links predecessor to successor()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenApiTest",
+      "testcase": "refresh checks session and ip limits before secret verification or rotation()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenApiTest",
+      "testcase": "correct used token revokes current session and active successor()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenApiTest",
+      "testcase": "refresh token database row stores only secret sha256()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenConcurrencyTest",
+      "testcase": "two concurrent refreshes of one token have only one success()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.RefreshTokenConcurrencyTest",
+      "testcase": "lost successful response followed by retry safely requires login()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.Task25DeviceBackendHarnessTest",
+      "testcase": "emulator and physical device use the real isolated backend with fake mail()",
+      "status": "skipped"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "scheduled cleanup defaults to hourly()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "scheduled cleanup drains more than one bounded batch()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "token empty cleanup continues across full session batches()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "cleanup job stops at twenty batches and at time budget()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "cleanup deletes expired predecessor but never unexpired successor()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "revoked session remains while any retained refresh token exists()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "cleanup job stops after a batch failure()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "active used and revoked tokens remain before original expiry()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "one batch gives tokens and sessions independent one hundred candidate quotas()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "session deletes after every related token passes retention and is removed()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.auth.TokenCleanupIntegrationTest",
+      "testcase": "cleanup uses a dedicated transactional batch bean()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BudgetApiTest",
+      "testcase": "create requires expected version zero and same mutation replays before version check()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BudgetApiTest",
+      "testcase": "budget delete keeps 200 message and does not replay physical deletion()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BudgetApiTest",
+      "testcase": "budget list returns current user V5 response only()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BudgetApiTest",
+      "testcase": "budget version conflicts and missing version are rejected()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BudgetApiTest",
+      "testcase": "budget requires personal book and accessible category code()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BusinessMutationConcurrencyIntegrationTest",
+      "testcase": "same budget mutation concurrently replays one version one row()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BusinessMutationConcurrencyIntegrationTest",
+      "testcase": "different transaction content concurrently returns created and idempotency conflict()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BusinessMutationConcurrencyIntegrationTest",
+      "testcase": "same transaction create request concurrently returns created and replay()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.BusinessMutationConcurrencyIntegrationTest",
+      "testcase": "different budget content with same mutation concurrently conflicts without server error()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.CategoryApiTest",
+      "testcase": "category catalog exposes no write endpoint()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.CategoryApiTest",
+      "testcase": "category catalog requires authentication()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.CategoryApiTest",
+      "testcase": "category catalog returns only system and current user categories with stable shape and order()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.exception.GlobalExceptionHandlerTest",
+      "testcase": "validation error uses stable typed response()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.exception.GlobalExceptionHandlerTest",
+      "testcase": "controlled not found error keeps safe reason()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.exception.GlobalExceptionHandlerTest",
+      "testcase": "unknown exception returns generic response and is logged server-side(CapturedOutput)",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.exception.GlobalExceptionHandlerTest",
+      "testcase": "rate limit error returns generic 429 and integer retry after()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AndroidSyncV5MigrationTest",
+      "testcase": "same V4 fixture produces stable synthetic identifiers across independent schemas()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AndroidSyncV5MigrationTest",
+      "testcase": "duplicate V5 business identifiers are rejected by database constraints()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AndroidSyncV5MigrationTest",
+      "testcase": "empty schema migrates through V5 with the complete sync contract()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AndroidSyncV5MigrationTest",
+      "testcase": "unmappable historical budget makes V5 fail atomically without partial structure()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AndroidSyncV5MigrationTest",
+      "testcase": "protected migration checksum normalizes only UTF-8 CRLF bytes()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AndroidSyncV5MigrationTest",
+      "testcase": "V4 history upgrades with deterministic isolated UUID namespaces and stable category codes()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 rejects non legacy user without email()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 rejects username containing at sign()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V3 case colliding usernames migrate to distinct legacy namespace()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "empty schema migrates through V4()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 foreign keys preserve refresh token retention order()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V1 to V3 schema upgrades to V4 without losing legacy data()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 rejects active user without verified email()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V3 username containing at sign migrates as legacy with business relationships()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 enforces normalized username and email uniqueness()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 allows only one active refresh token per session()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.migration.AuthenticationMigrationTest",
+      "testcase": "V4 keeps refresh token primary key without duplicate unique index()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupIntegrationTest",
+      "testcase": "concurrent cleanup transactions skip locked rows without duplicate counts or deadlock()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupIntegrationTest",
+      "testcase": "bounded rate limit cleanup bean is available()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupIntegrationTest",
+      "testcase": "scheduled cleanup drains multiple batches and never logs bucket keys(CapturedOutput)",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupIntegrationTest",
+      "testcase": "expired buckets are deleted in a bounded batch while live buckets remain()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupJobTest",
+      "testcase": "cleanup stops after twenty full batches()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupJobTest",
+      "testcase": "cleanup stops immediately after a failed batch()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupJobTest",
+      "testcase": "cleanup stops after a short batch()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.AuthRateLimitCleanupJobTest",
+      "testcase": "cleanup stops when five second budget is exhausted()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.ClientIpResolverTest",
+      "testcase": "uses cleaned first address only for configured trusted proxy()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.ClientIpResolverTest",
+      "testcase": "defaults to remote address and ignores untrusted forwarded header()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "login forgot verification and refresh use confirmed thresholds()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "repository failure never produces an allowed decision()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "send and resend share email 3 per hour with sixty second minimum()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "concurrent bucket increments cannot exceed threshold()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "ip denial creates no random subject bucket()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "register allows email 3 per hour and ip 20 per hour()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.rate.PostgresAuthRateLimiterTest",
+      "testcase": "stored keys are hmac and never raw subject or ip()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.Argon2PasswordHasherTest",
+      "testcase": "argon2id hashes use random salts()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.Argon2PasswordHasherTest",
+      "testcase": "ten and one hundred twenty eight code point passwords are accepted()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.Argon2PasswordHasherTest",
+      "testcase": "passwords outside code point bounds are rejected before hashing()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.AuthConfigurationTest",
+      "testcase": "unknown active kid and mismatched rsa pair are rejected()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.AuthConfigurationTest",
+      "testcase": "valid rsa configuration loads matching active key()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.AuthConfigurationTest",
+      "testcase": "rsa keys shorter than 2048 bits are rejected()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.AuthConfigurationTest",
+      "testcase": "both peppers require 32 utf8 bytes and distinct values()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.AuthConfigurationTest",
+      "testcase": "duplicate trusted kid is rejected before map construction()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.AuthConfigurationTest",
+      "testcase": "blank required authentication configuration is rejected()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.JwtTokenServiceTest",
+      "testcase": "decoder rejects expired future and overlong tokens()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.JwtTokenServiceTest",
+      "testcase": "decoder rejects wrong issuer audience kid type and missing required claim()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.JwtTokenServiceTest",
+      "testcase": "issued access token has fixed header claims and lifetime()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.JwtTokenServiceTest",
+      "testcase": "current user provider reads only verified jwt subject and session()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.SecurityConfigTest",
+      "testcase": "insufficient scope returns uniform json 403()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.SecurityConfigTest",
+      "testcase": "health remains public()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.security.SecurityConfigTest",
+      "testcase": "business api without token returns uniform json 401()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.AuthMailTaskDispatcherTest",
+      "testcase": "dedicated executor is bounded named and aborts rejected work()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.AuthMailTaskDispatcherTest",
+      "testcase": "dispatcher maps a closed executor to generic unavailable()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.IdentifierNormalizerTest",
+      "testcase": "email normalization does not apply provider aliases()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.IdentifierNormalizerTest",
+      "testcase": "username containing at sign is rejected()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.IdentifierNormalizerTest",
+      "testcase": "username uses NFKC trim and Locale ROOT lowercase()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "message construction failures are isolated from transport failures()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "ordinary mail exception is transport and unknown runtime is unknown()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "mail send failed messages classify nested connection timeout()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "authentication properties expose finite smtp timeout configuration()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "nested write timeout has priority over connection and read timeout()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "cyclic throwable graph terminates without retaining original exception()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "messaging next exception classifies nested read timeout()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "authentication has highest classification priority()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "smtp sender delegates to JavaMailSender without network access()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "mail failure telemetry excludes original exception message(CapturedOutput)",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.service.SmtpEmailSenderTest",
+      "testcase": "smtp timeout values outside the safe range are rejected()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects URL without explicit port()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects development username()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "accepts localhost test database target()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects non-loopback host without exposing query secrets()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "accepts loopback address test database target()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects host port 5432()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects development database()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects malformed blank and non-PostgreSQL URLs()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "error describes only the expected safe target()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.support.TestDatabaseTargetValidatorTest",
+      "testcase": "rejects development port()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.TransactionApiTest",
+      "testcase": "create is idempotent by client transaction id and preserves decimal response()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.TransactionApiTest",
+      "testcase": "unsupported book and inaccessible category are rejected without leaking ownership()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.TransactionApiTest",
+      "testcase": "update checks same mutation content before expected version and increments once()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.TransactionApiTest",
+      "testcase": "update and delete reject missing expected version and delete remains physical 204()",
+      "status": "passed"
+    },
+    {
+      "class": "com.example.app.TransactionApiTest",
+      "testcase": "cross user detail update and delete are indistinguishable from missing()",
+      "status": "passed"
+    }
+  ]
+}

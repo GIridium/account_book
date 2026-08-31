@@ -17,7 +17,7 @@
 | TM-007 | 弱网恢复失败无重复 refresh | JVM/MockWebServer | `BootstrapCoordinatorTest`、`BusinessAuthenticatorMockWebServerTest` | `temporaryRefreshFailureLocksOfflineAndDoesNotOpenDatabase`; `refresh401AndLostResponseRequireReauthenticationWithoutRecursiveRefresh` | 通过 | 否 |
 | TM-008 | 断网本地 CRUD 写 Outbox | Room instrumentation | `TransactionRepositoryInstrumentedTest`、`BudgetRepositoryInstrumentedTest` | `sharedBookAndAutomaticNetworkRemainUnavailable`; CRUD/outbox 用例 | 通过 | 否 |
 | TM-009 | 离线进程重建重新走门禁 | instrumentation | `ColdStartAndNetworkRecoveryTest`（新增） | `offlineCredentialStaysLockedUntilMatchingRecoveryThenOpensExactlyOneOwnerDatabase` | 通过 | 否 |
-| TM-010 | AES-GCM 篡改/alias/AAD | JVM/instrumentation | `KeystoreAesGcmTest`、`DatabaseKeyStoreInstrumentedTest` | 全类 | 通过 | 否 |
+| TM-010 | AES-GCM 篡改/alias/AAD | JVM/instrumentation | `KeystoreAesGcmTest`、`KeystoreStorageInstrumentedTest` | `purposeAliasAadAndCipherTypeCannotBeInterchanged`；`encryptionUsesFreshIvAndStrictVersionedEnvelope`；`realKeystoreAtomicCredentialsAndDeviceIdentityFailSafelyAndLeaveNoSecretsInLogcat` | 通过 | 否 |
 | TM-011 | Keystore 丢失/失效 fail closed | JVM/instrumentation | `UserDatabaseLifecycleInstrumentedTest`、`BootstrapCoordinatorTest` | `missingCorruptMismatchedAndWrongMaterialsFailClosedWithoutChangingInputs`; `nonCanonicalOwnerAndWrongKeyFailWithoutModifyingStoredCiphertext` | 通过 | 否 |
 | TM-012 | Refresh 凭据原子保存 | JVM 故障注入 | `AtomicEncryptedFileStoreTest`、`RefreshAtomicPublicationTest` | 发布前/替换/同步故障与原子轮换用例 | 通过 | 否 |
 | TM-013 | 备份与迁移排除 | JVM/Manifest | `ManifestSecurityPolicyTest` | 备份、data extraction 与包身份断言 | 通过 | 否 |
@@ -28,7 +28,7 @@
 | TM-018 | 精确清除当前账号本机数据 | instrumentation | `LocalDataDeletionInstrumentedTest` | `deletesOnlyCurrentTestUserDatabaseSidecarsAndWrappedKey` | 通过 | 否 |
 | TM-019 | 旧 account_book_db 零触碰 | instrumentation | `LegacyDatabaseIsolationInstrumentedTest`、`LegacyDatabaseSentinelInstrumentedTest` | 临时 marker 与正常启动不存在性用例 | 通过 | 否 |
 | TM-020 | Long cents/BigDecimal 精度 | JVM | `MoneyCentsTest`、`BusinessContractMockWebServerTest` | 金额边界与严格 wire 转换用例 | 通过 | 部分 |
-| TM-021 | categoryCode 稳定身份 | JVM/instrumentation | `CategoryContractTest`、`CategoryCatalogPublisherInstrumentedTest` | DTO 校验及原子缓存用例 | 通过 | 部分 |
+| TM-021 | categoryCode 稳定身份 | JVM/MockWebServer/instrumentation | `CategoryCatalogValidatorTest`、`CategoryWireContractMockWebServerTest`、`CategoryCatalogPublisherInstrumentedTest` | `validatesOnlyExactBackendFieldsAndStableCodes`；`rejectsDuplicatesMalformedCodesTypesNamesAndIcons`；`categoryWireUsesExactEndpointAndFourFieldContract`；`completePublishMakesMissingRowsInactiveAndFailureKeepsPreviousCatalog` | 通过 | 部分 |
 | TM-022 | 后端 V1～V5 migration | postgres-test | Task 25 | 后端 migration suite | 留待 Task 25 | 是 |
 | TM-023 | 后端创建幂等 | 后端 integration | Task 25 | 后端幂等 suite | 留待 Task 25 | 是 |
 | TM-024 | 后端幂等内容冲突 | 后端 integration | Task 25 | 后端幂等冲突 suite | 留待 Task 25 | 是 |
@@ -38,7 +38,7 @@
 | TM-028 | 业务实体与 Outbox 原子性 | Room instrumentation | `TransactionRepositoryInstrumentedTest`、`BudgetRepositoryInstrumentedTest` | `entityAndOutboxFailuresRollbackBothDirections` 等 | 通过 | 否 |
 | TM-029 | sequence、重启与前序阻塞 | Room instrumentation | `OutboxCoalescingInstrumentedTest`、`OutboxFailureIsolationTest` | 合并、冻结、顺序与隔离用例 | 通过 | 否 |
 | TM-030 | 错误账号同步 fail closed | instrumentation | `DualAccountIsolationTest`（新增）、`SnapshotMergeInstrumentedTest` | `switchSeparatesDatabaseRepositoryOutboxConflictAndSyncState`; late A response 用例 | 通过 | 否 |
-| TM-031 | 并发触发 single-flight | JVM/MockWebServer | `PartialEntitySnapshotTest`、`PushEngineMockWebServerTest` | `concurrentTriggersShareOnePushAndPullCycle`; `concurrentTriggersJoinOnePushFlight` | 通过 | 否 |
+| TM-031 | 并发触发 single-flight 与运行中 LOCAL_WRITE 补跑 | JVM/MockWebServer | `PartialEntitySnapshotTest`、`PushEngineMockWebServerTest`、`SyncUiStateTest` | `concurrentTriggersShareOnePushAndPullCycle`；`concurrentNonLocalTriggersJoinOnePushFlight`；`localWritesAfterPushAreCoveredBySerializedQuietCycleBeforeSuccess` | 通过 | 否 |
 | TM-032 | 50 并发 401 单次 refresh | MockWebServer | `BusinessAuthenticatorMockWebServerTest` | `fiftyConcurrent401sShareOneRefreshAndEveryBusinessRequestSendsAtMostTwice` | 通过 | 否 |
 | TM-033 | 第二次 401 停止 | MockWebServer | `BusinessAuthenticatorMockWebServerTest` | `replayed401StopsWithoutRecursiveRefreshOrThirdBusinessSend` | 通过 | 否 |
 | TM-034 | Refresh 响应丢失安全重认证 | MockWebServer/JVM | `BusinessAuthenticatorMockWebServerTest` | `refresh401AndLostResponseRequireReauthenticationWithoutRecursiveRefresh` | 通过 | 否 |
@@ -49,8 +49,8 @@
 | TM-039 | 第六设备淘汰 | backend integration | Task 25 | 后端设备上限 suite | 留待 Task 25 | 是 |
 | TM-040 | 多设备并发上限 | postgres-test | Task 25 | 后端并发 suite | 留待 Task 25 | 是 |
 | TM-041 | Session 撤销语义 | backend integration | Task 25 | 后端撤销 suite | 留待 Task 25 | 是 |
-| TM-042 | 注册邮件失败仍待验证 | MockWebServer/Compose | `AuthViewModelTest`、`AuthErrorDisclosureInstrumentedTest` | 注册/重发固定文案与状态转换 | 通过 | 部分 |
-| TM-043 | 验证自动登录/重置不自动登录 | E2E | Task 25；Android 侧 `AuthViewModelTest` | 验证与重置状态用例 | 留待 Task 25 | 是 |
+| TM-042 | 注册邮件失败仍待验证 | backend integration + Android 状态机 | `AuthRegistrationApiTest`、`AuthCoordinatorTest` | `mail failure returns 503 while pending user and challenge remain`；`sevenStatesAreExplicitAndIllegalTransitionsFailClosed` | 部分：后端持久状态与待验证状态合法性有直接证明；Android `503 -> awaitEmailVerification` 分支没有独立直接测试，不再误报为已覆盖 | 否（追踪缺口） |
+| TM-043 | 验证自动登录/重置不自动登录 | instrumentation + backend integration + Device E2E | `AuthErrorDisclosureInstrumentedTest`、`PasswordFlowApiTest`、`EndToEndDeviceTest` | `genericAcceptedFlowsIgnoreServerMessageAndVerificationSuccessUsesExactOwnerGate`；`reset consumes challenge revokes all sessions and does not return tokens`；`realBackendRegistrationRefreshDatabaseGateAndBusinessCrud` | 通过；显式 Device E2E 已执行 | 已完成 |
 | TM-044 | 离线退出三选项 | JVM/Compose | `LogoutCoordinatorTest`、`LogoutAndDeletionUiTest` | lock/local-only/cancel 用例 | 通过 | 否 |
 | TM-045 | 当前设备退出成功/未知 | JVM + E2E | `LogoutCoordinatorTest` | 当前设备成功与响应未知用例 | 通过 | 部分 |
 | TM-046 | 全部设备退出成功门禁 | JVM + E2E | `LogoutCoordinatorTest` | 全部设备成功/失败/离线用例 | 通过 | 部分 |
