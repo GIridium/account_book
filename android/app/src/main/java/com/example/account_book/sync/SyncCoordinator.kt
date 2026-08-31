@@ -35,10 +35,12 @@ internal class SyncCoordinator(
     private val pushTask: PushTask,
 ) {
     private val mutex = Mutex()
+    private val publicationGuard = Any()
     private var active: CompletableDeferred<SyncCycleResult>? = null
     private var online = initiallyOnline
     private var localWriteEpoch = 0L
-    @Volatile private var acceptingEvents = true
+    private var acceptingEvents = true
+    private var lifecycleGeneration = 0L
     private var successSequence = 0L
     private val mutableState = MutableStateFlow<SyncUiState>(
         if (initiallyOnline) SyncUiState.Idle else SyncUiState.Offline,
@@ -54,14 +56,16 @@ internal class SyncCoordinator(
 
     suspend fun synchronize(source: SyncTrigger): SyncCycleResult {
         val joined = mutex.withLock {
-            check(acceptingEvents) { "SYNC_COORDINATOR_REVOKED" }
-            check(online) { "SYNC_OFFLINE" }
-            if (source === SyncTrigger.LOCAL_WRITE) {
-                localWriteEpoch = Math.addExact(localWriteEpoch, 1L)
+            synchronized(publicationGuard) {
+                check(acceptingEvents) { "SYNC_COORDINATOR_REVOKED" }
+                check(online) { "SYNC_OFFLINE" }
+                if (source === SyncTrigger.LOCAL_WRITE) {
+                    localWriteEpoch = Math.addExact(localWriteEpoch, 1L)
+                }
+                active?.let { return@synchronized Flight(it, false) }
+                mutableState.value = SyncUiState.Syncing
+                Flight(CompletableDeferred<SyncCycleResult>().also { active = it }, true)
             }
-            active?.let { return@withLock Flight(it, false) }
-            mutableState.value = SyncUiState.Syncing
-            Flight(CompletableDeferred<SyncCycleResult>().also { active = it }, true)
         }
         if (joined.leader) {
             runFlightUntilQuiet(joined.result)
@@ -72,95 +76,121 @@ internal class SyncCoordinator(
     private suspend fun runFlightUntilQuiet(flight: CompletableDeferred<SyncCycleResult>) {
         while (true) {
             val coveredLocalWriteEpoch = mutex.withLock {
-                if (!acceptingEvents || active !== flight) return
-                localWriteEpoch
+                synchronized(publicationGuard) {
+                    if (!acceptingEvents || active !== flight) return
+                    localWriteEpoch
+                }
             }
             val result = try {
                 SyncCycleResult(pushTask.run(), pullTask.run())
             } catch (failure: Throwable) {
                 mutex.withLock {
-                    if (active !== flight) return
-                    active = null
-                    flight.completeExceptionally(failure)
-                    publishFailureLocked(failure)
+                    val shouldPublish = synchronized(publicationGuard) {
+                        if (!acceptingEvents || active !== flight) return
+                        active = null
+                        flight.completeExceptionally(failure)
+                        true
+                    }
+                    if (shouldPublish) publishFailureLocked(failure)
                 }
                 return
             }
             val shouldRepeat = mutex.withLock {
-                if (!acceptingEvents || active !== flight) return
-                if (localWriteEpoch > coveredLocalWriteEpoch) {
-                    if (online) {
-                        true
+                var shouldPublish = false
+                val repeat = synchronized(publicationGuard) {
+                    if (!acceptingEvents || active !== flight) return
+                    if (localWriteEpoch > coveredLocalWriteEpoch) {
+                        if (online) {
+                            true
+                        } else {
+                            active = null
+                            flight.completeExceptionally(IllegalStateException("SYNC_OFFLINE"))
+                            mutableState.value = SyncUiState.Offline
+                            false
+                        }
                     } else {
                         active = null
-                        flight.completeExceptionally(IllegalStateException("SYNC_OFFLINE"))
-                        mutableState.value = SyncUiState.Offline
+                        flight.complete(result)
+                        shouldPublish = online
                         false
                     }
-                } else {
-                    active = null
-                    flight.complete(result)
-                    if (online) publishResultLocked(result)
-                    false
                 }
+                if (shouldPublish) publishResultLocked(result)
+                repeat
             }
             if (!shouldRepeat) return
         }
     }
 
     suspend fun setOnline(isOnline: Boolean): Boolean = mutex.withLock {
-        if (!acceptingEvents) return@withLock false
+        val generation = currentLifecycleGeneration() ?: return@withLock false
         val recovered = !online && isOnline
         online = isOnline
-        if (!isOnline) mutableState.value = SyncUiState.Offline
-        else if (mutableState.value === SyncUiState.Offline) mutableState.value = persistentState()
-        recovered
+        if (!isOnline) {
+            publishIfCurrent(generation) { mutableState.value = SyncUiState.Offline }
+        } else if (mutableState.value === SyncUiState.Offline) {
+            val next = persistentState()
+            publishIfCurrent(generation) {
+                if (online && mutableState.value === SyncUiState.Offline) mutableState.value = next
+            }
+        }
+        recovered && isLifecycleCurrent(generation)
     }
 
     suspend fun refreshPersistentState() = mutex.withLock {
-        if (acceptingEvents && online && active == null) mutableState.value = persistentState()
+        val generation = synchronized(publicationGuard) {
+            lifecycleGeneration.takeIf { acceptingEvents && online && active == null }
+        } ?: return@withLock
+        val next = persistentState()
+        publishIfCurrent(generation) {
+            if (online && active == null) mutableState.value = next
+        }
     }
 
     suspend fun requireReauthentication() = mutex.withLock {
-        if (!acceptingEvents) return@withLock
-        mutableState.value = SyncUiState.ReauthenticationRequired
-        scope.launch { onReauthenticationRequired() }
+        val generation = currentLifecycleGeneration() ?: return@withLock
+        if (publishIfCurrent(generation) { mutableState.value = SyncUiState.ReauthenticationRequired }) {
+            launchReauthentication(generation)
+        }
     }
 
     suspend fun close() = mutex.withLock {
-        acceptingEvents = false
-        active?.cancel()
-        active = null
-        mutableState.value = SyncUiState.Idle
+        revokeLifecycle()?.cancel()
     }
 
     fun revoke() {
-        acceptingEvents = false
-        active?.cancel()
-        active = null
-        mutableState.value = SyncUiState.Idle
+        revokeLifecycle()?.cancel()
     }
 
     private suspend fun publishResultLocked(result: SyncCycleResult) {
-        if (!acceptingEvents) return
+        val generation = currentLifecycleGeneration() ?: return
         if (!authenticationAvailable()) {
-            mutableState.value = SyncUiState.ReauthenticationRequired
-            scope.launch { onReauthenticationRequired() }
+            if (publishIfCurrent(generation) { mutableState.value = SyncUiState.ReauthenticationRequired }) {
+                launchReauthentication(generation)
+            }
             return
         }
         val persisted = persistentSummary()
         val next = classify(result, persisted)
-        mutableState.value = next
-        if (next === SyncUiState.Success) {
-            successSequence = Math.addExact(successSequence, 1L)
-            val event = SyncUiEvent.Completed(successSequence)
-            mutableEvents.tryEmit(event)
-            val expected = successSequence
+        var expectedSuccessSequence: Long? = null
+        val published = publishIfCurrent(generation) {
+            mutableState.value = next
+            if (next === SyncUiState.Success) {
+                successSequence = Math.addExact(successSequence, 1L)
+                expectedSuccessSequence = successSequence
+                mutableEvents.tryEmit(SyncUiEvent.Completed(successSequence))
+            }
+        }
+        expectedSuccessSequence?.takeIf { published }?.let { expected ->
             scope.launch {
                 delay(successDurationMillis)
                 mutex.withLock {
-                    if (acceptingEvents && online && successSequence == expected && mutableState.value === SyncUiState.Success) {
-                        mutableState.value = persistentState()
+                    if (!isSuccessRestorationCurrent(generation, expected)) return@withLock
+                    val nextPersistentState = persistentState()
+                    publishIfCurrent(generation) {
+                        if (online && successSequence == expected && mutableState.value === SyncUiState.Success) {
+                            mutableState.value = nextPersistentState
+                        }
                     }
                 }
             }
@@ -168,14 +198,59 @@ internal class SyncCoordinator(
     }
 
     private suspend fun publishFailureLocked(failure: Throwable) {
-        if (!acceptingEvents) return
+        val generation = currentLifecycleGeneration() ?: return
         val reauthentication = failure.message in REAUTHENTICATION_FAILURES
         if (reauthentication) {
-            mutableState.value = SyncUiState.ReauthenticationRequired
-            scope.launch { onReauthenticationRequired() }
+            if (publishIfCurrent(generation) { mutableState.value = SyncUiState.ReauthenticationRequired }) {
+                launchReauthentication(generation)
+            }
         } else {
-            mutableState.value = if (online) persistentState().takeUnless { it === SyncUiState.Idle }
+            val next = if (online) persistentState().takeUnless { it === SyncUiState.Idle }
                 ?: SyncUiState.Failed else SyncUiState.Offline
+            publishIfCurrent(generation) { mutableState.value = next }
+        }
+    }
+
+    private fun currentLifecycleGeneration(): Long? = synchronized(publicationGuard) {
+        lifecycleGeneration.takeIf { acceptingEvents }
+    }
+
+    private fun isLifecycleCurrent(expectedGeneration: Long): Boolean = synchronized(publicationGuard) {
+        acceptingEvents && lifecycleGeneration == expectedGeneration
+    }
+
+    private inline fun publishIfCurrent(
+        expectedGeneration: Long,
+        publication: () -> Unit,
+    ): Boolean = synchronized(publicationGuard) {
+        if (!acceptingEvents || lifecycleGeneration != expectedGeneration) return@synchronized false
+        publication()
+        true
+    }
+
+    private fun revokeLifecycle(): CompletableDeferred<SyncCycleResult>? = synchronized(publicationGuard) {
+        if (acceptingEvents) {
+            acceptingEvents = false
+            lifecycleGeneration = Math.addExact(lifecycleGeneration, 1L)
+        }
+        val flight = active
+        active = null
+        mutableState.value = SyncUiState.Idle
+        flight
+    }
+
+    private fun isSuccessRestorationCurrent(generation: Long, expectedSequence: Long): Boolean =
+        synchronized(publicationGuard) {
+            acceptingEvents &&
+                lifecycleGeneration == generation &&
+                online &&
+                successSequence == expectedSequence &&
+                mutableState.value === SyncUiState.Success
+        }
+
+    private fun launchReauthentication(generation: Long) {
+        scope.launch {
+            if (isLifecycleCurrent(generation)) onReauthenticationRequired()
         }
     }
 

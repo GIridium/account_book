@@ -9,16 +9,23 @@ import com.example.account_book.sync.PushTask
 import com.example.account_book.sync.SyncCoordinator
 import com.example.account_book.sync.SyncTrigger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -240,6 +247,132 @@ class SyncUiStateTest {
 
         assertStopped { it.close() }
         assertStopped { it.revoke() }
+    }
+
+    @Test
+    fun revokeLinearizesAheadOfSuspendedSuccessPublication() = runBlocking {
+        repeat(20) {
+            val summaryEntered = CompletableDeferred<Unit>()
+            val releaseSummary = CompletableDeferred<Unit>()
+            val revoked = AtomicBoolean(false)
+            val statesAfterRevoke = Collections.synchronizedList(mutableListOf<SyncUiState>())
+            val completedEvents = AtomicInteger(0)
+            val coordinator = SyncCoordinator(
+                pullTask = PullTask { pullSuccess() },
+                persistentSummary = {
+                    summaryEntered.complete(Unit)
+                    releaseSummary.await()
+                    PersistentSyncSummary(0, 0)
+                },
+                pushTask = PushTask { pushSuccess() },
+            )
+            val stateCollector = launch(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.state.collect { state ->
+                    if (revoked.get()) statesAfterRevoke += state
+                }
+            }
+            val eventCollector = launch(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.events.collect { event ->
+                    if (event is SyncUiEvent.Completed) completedEvents.incrementAndGet()
+                }
+            }
+            val cycle = async { coordinator.synchronize(SyncTrigger.AUTHENTICATED) }
+
+            summaryEntered.await()
+            coordinator.revoke()
+            revoked.set(true)
+            assertSame(SyncUiState.Idle, coordinator.state.value)
+            assertFalse(releaseSummary.isCompleted)
+            releaseSummary.complete(Unit)
+            cycle.await()
+            kotlinx.coroutines.yield()
+
+            assertSame(SyncUiState.Idle, coordinator.state.value)
+            assertEquals(0, completedEvents.get())
+            assertTrue(statesAfterRevoke.none { it === SyncUiState.Success })
+            stateCollector.cancelAndJoin()
+            eventCollector.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun revokeLinearizesAheadOfSuspendedFailurePublication() = runBlocking {
+        repeat(20) {
+            val summaryEntered = CompletableDeferred<Unit>()
+            val releaseSummary = CompletableDeferred<Unit>()
+            val revoked = AtomicBoolean(false)
+            val statesAfterRevoke = Collections.synchronizedList(mutableListOf<SyncUiState>())
+            val coordinator = SyncCoordinator(
+                persistentSummary = {
+                    summaryEntered.complete(Unit)
+                    releaseSummary.await()
+                    PersistentSyncSummary(0, 0)
+                },
+                pushTask = PushTask { throw IllegalStateException("CONTROLLED_FAILURE") },
+            )
+            val stateCollector = launch(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.state.collect { state ->
+                    if (revoked.get()) statesAfterRevoke += state
+                }
+            }
+            val cycle = async { runCatching { coordinator.synchronize(SyncTrigger.AUTHENTICATED) } }
+
+            summaryEntered.await()
+            coordinator.revoke()
+            revoked.set(true)
+            assertSame(SyncUiState.Idle, coordinator.state.value)
+            assertFalse(releaseSummary.isCompleted)
+            releaseSummary.complete(Unit)
+            assertTrue(cycle.await().isFailure)
+            kotlinx.coroutines.yield()
+
+            assertSame(SyncUiState.Idle, coordinator.state.value)
+            assertTrue(statesAfterRevoke.none { it !== SyncUiState.Idle })
+            stateCollector.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun revokePreventsDelayedSuccessRestorationFromPublishingPersistentState() = runBlocking {
+        repeat(20) {
+            val restorationEntered = CompletableDeferred<Unit>()
+            val releaseRestoration = CompletableDeferred<Unit>()
+            val summaryCalls = AtomicInteger(0)
+            val revoked = AtomicBoolean(false)
+            val statesAfterRevoke = Collections.synchronizedList(mutableListOf<SyncUiState>())
+            val coordinator = SyncCoordinator(
+                pullTask = PullTask { pullSuccess() },
+                persistentSummary = {
+                    if (summaryCalls.incrementAndGet() == 1) {
+                        PersistentSyncSummary(0, 0)
+                    } else {
+                        restorationEntered.complete(Unit)
+                        releaseRestoration.await()
+                        PersistentSyncSummary(1, 0)
+                    }
+                },
+                successDurationMillis = 0L,
+                pushTask = PushTask { pushSuccess() },
+            )
+            val stateCollector = launch(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.state.collect { state ->
+                    if (revoked.get()) statesAfterRevoke += state
+                }
+            }
+
+            coordinator.synchronize(SyncTrigger.AUTHENTICATED)
+            restorationEntered.await()
+            coordinator.revoke()
+            revoked.set(true)
+            assertSame(SyncUiState.Idle, coordinator.state.value)
+            assertFalse(releaseRestoration.isCompleted)
+            releaseRestoration.complete(Unit)
+            kotlinx.coroutines.yield()
+
+            assertSame(SyncUiState.Idle, coordinator.state.value)
+            assertTrue(statesAfterRevoke.none { it !== SyncUiState.Idle })
+            stateCollector.cancelAndJoin()
+        }
     }
 
     private fun pushSuccess() = PushBatchResult(0, 0, 0, 0)
