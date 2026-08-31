@@ -159,15 +159,21 @@ internal class FakeAuthUiStateMachine(initialState: AuthState) : AuthUiStateMach
     var retryCalls = 0
     var databaseDeleteCalls = 0
     var completedOwner: String? = null
+    var beginAuthenticationCalls = 0
+    var completeAuthenticationCalls = 0
+    var databaseOpenCalls = 0
 
     override suspend fun beginRegistration() { state.value = Registering }
     override suspend fun cancelRegistration() { state.value = SignedOut }
     override suspend fun awaitEmailVerification() { state.value = AwaitingEmailVerification }
     override suspend fun beginAuthentication(userId: String): RecoveryAttempt {
+        beginAuthenticationCalls += 1
         state.value = RestoringSession
         return RecoveryAttempt(1)
     }
     override suspend fun completeAuthentication(attempt: RecoveryAttempt, session: AccessSession): Boolean {
+        completeAuthenticationCalls += 1
+        databaseOpenCalls += 1
         completedOwner = session.canonicalUserId
         state.value = Authenticated
         return true

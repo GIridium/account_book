@@ -10,6 +10,7 @@ import com.example.account_book.auth.LocalAccountRisk
 import com.example.account_book.auth.LocalDataDeletionConfirmation
 import com.example.account_book.auth.LogoutCoordinator
 import com.example.account_book.auth.RecoveryAttempt
+import com.example.account_book.auth.requireValidRawToken
 import com.example.account_book.network.api.ProtectedAuthApi
 import com.example.account_book.network.api.PublicAuthApi
 import com.example.account_book.network.model.v5.AuthTokenResponseDto
@@ -339,12 +340,8 @@ internal class AuthViewModel(
         requireNotNull(response) { "CONTROLLED_RESPONSE_FAILURE" }
         require(response.tokenType == "Bearer") { "CONTROLLED_RESPONSE_FAILURE" }
         require(response.user.accountStatus == "ACTIVE") { "CONTROLLED_RESPONSE_FAILURE" }
-        require(response.accessToken.toByteArray(Charsets.UTF_8).size in 1..AccessSession.MAX_TOKEN_BYTES) {
-            "CONTROLLED_RESPONSE_FAILURE"
-        }
-        require(response.refreshToken.toByteArray(Charsets.UTF_8).size in 1..AccessSession.MAX_TOKEN_BYTES) {
-            "CONTROLLED_RESPONSE_FAILURE"
-        }
+        requireValidRawToken(response.accessToken)
+        requireValidRawToken(response.refreshToken)
         val session = AccessSession.create(
             canonicalUserId = response.user.id,
             accessToken = response.accessToken,

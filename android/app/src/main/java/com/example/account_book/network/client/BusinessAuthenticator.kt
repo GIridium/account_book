@@ -11,6 +11,7 @@ import com.example.account_book.auth.RefreshTemporarilyUnavailable
 import com.example.account_book.auth.RequestAuthenticationTag
 import com.example.account_book.auth.TokenCoordinator
 import com.example.account_book.auth.requireCanonicalUserId
+import com.example.account_book.auth.requireValidRawToken
 import com.example.account_book.network.ApprovedOriginPolicy
 import com.example.account_book.network.api.RefreshApi
 import com.example.account_book.network.model.v5.AuthTokenResponseDto
@@ -54,7 +55,7 @@ internal class SharedSessionRefreshRecovery(
             val oldRefresh = decodeUtf8(oldRefreshBytes)
                 ?: return requireReauthentication(expectedUserId, oldRefreshBytes)
             try {
-                validateRawSecret(oldRefresh)
+                requireValidRawToken(oldRefresh)
             } catch (_: Exception) {
                 return requireReauthentication(expectedUserId, oldRefreshBytes)
             }
@@ -114,8 +115,8 @@ internal class SharedSessionRefreshRecovery(
             val userId = value.user.id
             if (!isCanonicalUserId(userId) || userId != expectedUserId) return null
             if (value.user.accountStatus != "ACTIVE") return null
-            validateRawSecret(value.accessToken)
-            validateRawSecret(value.refreshToken)
+            requireValidRawToken(value.accessToken)
+            requireValidRawToken(value.refreshToken)
             val newRefreshBytes = value.refreshToken.toByteArray(Charsets.UTF_8)
             val sameRefresh = try {
                 MessageDigest.isEqual(oldRefreshBytes, newRefreshBytes)
@@ -246,7 +247,7 @@ internal class BusinessAuthenticator(
         val priorTag = failedRequest.tag(RequestAuthenticationTag::class.java) ?: return null
         if (priorTag.replayCount >= 1 || priorTag.canonicalUserId != snapshot.canonicalUserId) return null
         val token = try {
-            snapshot.accessToken().also(::validateRawSecret)
+            snapshot.accessToken().also(::requireValidRawToken)
         } catch (_: Exception) {
             return null
         }
@@ -271,20 +272,6 @@ private fun decodeUtf8(bytes: ByteArray): String? = try {
         .toString()
 } catch (_: Exception) {
     null
-}
-
-private fun validateRawSecret(secret: String) {
-    val bytes = secret.toByteArray(Charsets.UTF_8)
-    try {
-        require(
-            secret.isNotEmpty() &&
-                bytes.size <= AccessSession.MAX_TOKEN_BYTES &&
-                !secret.startsWith("Bearer ", ignoreCase = true) &&
-                secret.none { it.isWhitespace() || it.isISOControl() },
-        ) { "INVALID_TOKEN" }
-    } finally {
-        bytes.fill(0)
-    }
 }
 
 private fun isCanonicalUuid(value: String): Boolean = try {

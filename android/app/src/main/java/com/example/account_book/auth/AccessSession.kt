@@ -39,6 +39,7 @@ internal class AccessSession private constructor(
             refreshTokenExpiresInSeconds: Long,
         ): AccessSession {
             requireCanonicalUserId(canonicalUserId)
+            requireValidRawToken(accessToken)
             require(generation >= 0) { "INVALID_ACCESS_GENERATION" }
             requireCanonicalUuid(sessionId, "INVALID_SESSION_ID")
             require(accessTokenExpiresInSeconds > 0) { "INVALID_ACCESS_EXPIRY" }
@@ -52,6 +53,19 @@ internal class AccessSession private constructor(
                 refreshTokenExpiresInSeconds,
             )
         }
+    }
+}
+
+internal fun requireValidRawToken(token: String) {
+    val bytes = token.toByteArray(Charsets.UTF_8)
+    try {
+        require(
+            bytes.size in 1..AccessSession.MAX_TOKEN_BYTES &&
+                !token.startsWith("Bearer ", ignoreCase = true) &&
+                token.none { it.isWhitespace() || it.isISOControl() },
+        ) { "INVALID_TOKEN" }
+    } finally {
+        bytes.fill(0)
     }
 }
 

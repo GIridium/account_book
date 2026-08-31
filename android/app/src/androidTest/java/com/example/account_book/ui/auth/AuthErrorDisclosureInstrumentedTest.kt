@@ -80,17 +80,65 @@ class AuthErrorDisclosureInstrumentedTest {
         composeRule.onNodeWithText("服务暂时不可用，请稍后重试。").assertIsDisplayed()
     }
 
+    @Test
+    fun invalidAccessOrRefreshTokenNeverWritesCredentialCompletesAuthenticationOrOpensDatabase() {
+        invalidTokens().forEach { invalid ->
+            assertInvalidTokenResponse(accessToken = invalid, refreshToken = VALID_REFRESH_TOKEN)
+            assertInvalidTokenResponse(accessToken = VALID_ACCESS_TOKEN, refreshToken = invalid)
+        }
+    }
+
+    @Test
+    fun validJwtAndOpaqueRefreshTokenReachTheExactOwnerGate() {
+        val fixture = AuthUiFixture()
+        fixture.api.loginResponse = Response.success(
+            validAuthResponse(
+                accessToken = "header.payload.signature",
+                refreshToken = VALID_REFRESH_TOKEN,
+            ),
+        )
+
+        fixture.viewModel.login(TEST_IDENTIFIER, TEST_PASSWORD)
+        composeRule.waitUntil { fixture.api.loginCalls == 1 && !fixture.viewModel.uiState.value.isSubmitting }
+
+        assertEquals(1, fixture.credentials.saveCalls)
+        assertEquals(1, fixture.machine.beginAuthenticationCalls)
+        assertEquals(1, fixture.machine.completeAuthenticationCalls)
+        assertEquals(1, fixture.machine.databaseOpenCalls)
+        assertEquals(USER_ID, fixture.machine.completedOwner)
+    }
+
+    private fun assertInvalidTokenResponse(accessToken: String, refreshToken: String) {
+        val fixture = AuthUiFixture()
+        fixture.api.loginResponse = Response.success(
+            validAuthResponse(accessToken = accessToken, refreshToken = refreshToken),
+        )
+
+        fixture.viewModel.login(TEST_IDENTIFIER, TEST_PASSWORD)
+        composeRule.waitUntil { fixture.api.loginCalls == 1 && !fixture.viewModel.uiState.value.isSubmitting }
+
+        assertEquals(0, fixture.credentials.saveCalls)
+        assertEquals(0, fixture.machine.beginAuthenticationCalls)
+        assertEquals(0, fixture.machine.completeAuthenticationCalls)
+        assertEquals(0, fixture.machine.databaseOpenCalls)
+        assertEquals(com.example.account_book.auth.SignedOut, fixture.machine.state.value)
+        assertEquals("服务响应无法验证，请稍后重试。", fixture.viewModel.uiState.value.notice)
+    }
+
     private fun setRoot(viewModel: AuthViewModel) {
         composeRule.setContent {
             AccountBookTheme(dynamicColor = false) { AuthStateRoot(viewModel) }
         }
     }
 
-    private fun validAuthResponse() = AuthTokenResponseDto(
+    private fun validAuthResponse(
+        accessToken: String = VALID_ACCESS_TOKEN,
+        refreshToken: String = VALID_REFRESH_TOKEN,
+    ) = AuthTokenResponseDto(
         tokenType = "Bearer",
-        accessToken = "task16-access-marker",
+        accessToken = accessToken,
         accessTokenExpiresInSeconds = 900,
-        refreshToken = "task16-refresh-marker",
+        refreshToken = refreshToken,
         refreshTokenExpiresInSeconds = 2_592_000,
         sessionId = UUID.fromString(SESSION_ID),
         user = UserResponseDto(
@@ -101,6 +149,19 @@ class AuthErrorDisclosureInstrumentedTest {
             accountStatus = "ACTIVE",
             emailVerifiedAt = "2026-08-24T00:00:00Z",
         ),
+    )
+
+    private fun invalidTokens(): List<String> = listOf(
+        "",
+        "   ",
+        " token",
+        "token ",
+        "to ken",
+        "to\u0001ken",
+        "to\r\nken",
+        "Bearer token",
+        "bEaReR token",
+        "é".repeat(com.example.account_book.auth.AccessSession.MAX_TOKEN_BYTES / 2 + 1),
     )
 
     private class BlockingLoginApi : FakePublicAuthApi() {
@@ -122,6 +183,8 @@ class AuthErrorDisclosureInstrumentedTest {
         const val TEST_PASSWORD = "task16-password-marker"
         const val USER_ID = "2561601"
         const val SESSION_ID = "00000000-0000-4000-8000-000000000283"
+        const val VALID_ACCESS_TOKEN = "task16-access-marker"
+        const val VALID_REFRESH_TOKEN = "task16-refresh-marker"
     }
 }
 
