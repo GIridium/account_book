@@ -90,3 +90,12 @@
 | Protected scope | V1–V4、旧数据库、无关接口和非目标范围无意外改动 |
 
 邮件测试只能使用 Fake/mock，不得连接真实 SMTP。最终发布还必须有两个 LEGACY 门禁的处置证据。
+
+## Task 26 关闭审计
+
+- TM-001～TM-070：70/70 已映射到实际测试。Task 24 完成 Android 分层映射与缺口测试，Task 25 完成剩余真实 PostgreSQL、Fake 邮件、跨端、双设备和真机项目；未通过删除、跳过或弱化断言关闭条目。
+- Android：完整 JVM 140/140；Debug、Release、Test APK 构建成功；完整 Cutover instrumentation 为 87 tests、0 failures、0 errors。套件内 6 个真实后端参数门禁跳过项由显式 Device E2E 实际覆盖。
+- Backend：完整测试通过 `--rerun-tasks` 连续两轮均为 162 tests、0 failures、0 errors；普通阶段唯一条件跳过的 Device harness 随后以 `TASK25_DEVICE_E2E=true` 显式执行为 1/1、0 skipped。
+- Health、真机性能、主线程 I/O、秘密扫描、V1～V5、Budget DELETE 最终收敛、A→B 和资源清理证据见 `evidence/final-acceptance.md`。
+- 本节只关闭测试执行状态，不改变 TM-001～TM-070 的需求、层级、预期结果或后续回归义务。
+- 测试矩阵已完成不等于允许公开发布：`LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 仍未解决并继续阻断发布。

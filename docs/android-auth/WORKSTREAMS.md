@@ -145,3 +145,24 @@
 - 主要风险：文档误报、门禁遗忘、真实秘密进入示例。
 - 必须测试什么：链接、术语、决策追踪、占位扫描、秘密扫描、`git diff --check`。
 - 完成定义：文档与运行结果一致，`LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 有明确发布证据。
+
+## Task 26 最终状态审计
+
+以下状态来自实际提交、生产代码和 `evidence/final-acceptance.md`，不是根据工作流文字推定：
+
+| 工作流 | Task | 实施/验收状态 | 证据摘要 |
+| --- | --- | --- | --- |
+| WS-01 | 01 | 已完成 | 双端基线、失败契约与受保护范围已固定，后续提交为线性历史 |
+| WS-02 | 02～06 | 已完成 | V5 migration、Category、Transaction/Budget 幂等与版本契约通过后端集成和 Task 25 跨端验收 |
+| WS-03 | 07 | 已完成 | 同 device 替换、第五/第六设备及并发上限由后端测试和双设备 E2E 验证 |
+| WS-04 | 08～10 | 已完成 | SQLCipher 依赖、用途隔离 Keystore、原子安全存储、备份/网络/日志门禁通过 |
+| WS-05 | 11～12 | 已完成 | 每用户 SQLCipher Room、单活 handle、A→B 与 stale 引用 fail closed 通过 instrumentation |
+| WS-06 | 13～14 | 已完成 | 三客户端、可信 origin、Refresh single-flight、条件凭据轮换与迟到响应保护通过 |
+| WS-07 | 15～16 | 已完成 | 认证状态机、数据库门、登录/注册/验证/密码 Compose 流程通过 |
+| WS-08 | 17～21 | 已完成 | 原子 CRUD/Outbox、合并冻结、Push、完整 Pull 与严格 DELETE 证据通过 |
+| WS-09 | 20～22 | 已完成 | single-flight 同步、持久失败/冲突和真实事件驱动 UI 通过；Idle 无常驻横幅 |
+| WS-10 | 12、23 | 已完成 | 在线/离线退出、锁定和当前账号精确本机数据删除通过 |
+| WS-11 | 08、24～25 | 已完成 | Android 分层、后端双轮、Fake 邮件、双设备 E2E、真机性能和秘密扫描通过 |
+| WS-12 | 26 | 文档与范围审计已完成；发布仍阻断 | 权威文档已同步；两个 Legacy 文件明确记录未决决定，不能进入公开发布 |
+
+“已完成”只表示 Cutover 分支上的计划实现与本地验收完成，不表示已发布、已合入 Stable 或两个 Legacy 发布门禁已解除。

@@ -7,7 +7,7 @@
 - 状态：仓库规范基线
 - 目的：记录当前可验证实现、团队确定的后端规则和待审查事项
 
-后端认证以已确认的 v2.1 设计文档为准；本文记录实际实现架构。Android 认证、共享账本授权与 AI 未实现内容仍保持待设计状态。
+后端认证以已确认的 v2.1 设计文档为准；本文记录实际实现架构。Android Cutover 认证与 personal 账本同步已经实现并通过 Task 25 跨端验收；共享账本授权、正式 AI 与生产部署仍保持未实现状态。
 
 ## 当前技术栈
 
@@ -65,10 +65,10 @@ backend/
 - Bill、Budget、Category、User、SavingGoal、SharedBook 等 Entity 或模型。
 - 对应的 JPA Repository。
 - 请求 DTO、类型明确的 `ApiErrorResponse` 和 `GlobalExceptionHandler`。
-- Flyway `V1` 至 `V4` migration。
+- Flyway `V1` 至 `V5` migration；V5 增加 Android personal 同步契约，V1～V4 受保护且保持不变。
 - 认证、Refresh 并发、限流并发、用户隔离、健康检查和业务回归测试。
 
-当前已实现注册、登录、Spring Security、Token/Session、密码流程与业务所有权隔离；AI 后端接口、Android 认证接入和共享账本授权尚未实现。
+当前已实现注册、登录、Spring Security、Token/Session、密码流程、V5 Transaction/Budget/Category 与业务所有权隔离；Android 已消费这些契约。AI 后端接口和共享账本授权尚未实现。
 
 ## 目标分层职责
 
@@ -136,7 +136,7 @@ backend/
 - `spring.flyway.validate-on-migrate` 当前为 `true`，启动 migration 前校验历史和 checksum。
 - `spring.flyway.baseline-on-migrate` 当前为 `false`，不会自动接管非空且没有 Flyway history 的未知 Schema。
 - migration 的约束、索引、兼容性、回滚和生产执行流程仍需专项审查。
-- 当前未发布分支允许修正 V4：LEGACY 用户的 `username_normalized` 固定为不会碰撞的 `legacy:<userId>`，用户名不得包含 `@` 的约束只适用于非 LEGACY 用户；V1–V3 保持不变。
+- 当前 V1～V4 已作为受保护历史由 Git blob 与规范 LF SHA-256 固定，不再允许修改；Android 同步增量只由 V5 提供。
 
 ## 配置、环境与秘密
 
@@ -192,9 +192,9 @@ DB_PASSWORD
 - PostgreSQL 对 email/identifier/Session 与 IP 实施双维度限流；IP Bucket 先通过独立短事务消费并提交，IP 拒绝后不计算 subject HMAC 或访问 subject Repository；验证码五次失败由 challenge 状态保证。
 - 忘记密码与重发验证邮件的 HTTP 线程只执行 DTO、规范化、限流和有界入队。后台处理器使用独立 `TransactionTemplate` 查询用户并更新 challenge，提交后才发信；入队成功统一 202，队列满或关闭统一 503。注册发信仍同步。
 - 限流 Bucket 和认证 Token/Session 清理按每批最多 100、每次最多 20 批或 5 秒执行；每批为独立事务，候选查询使用 `FOR UPDATE SKIP LOCKED`。Refresh Token 的原始 `expiresAt`、自引用先后顺序和 Session 后置删除语义保持不变。
-- Transaction 与 Budget API 把 `sub=userId` 下推到 Repository；跨用户与不存在统一 404。Budget 删除成功保持 200 和 `{"message":"Budget deleted"}`，删除影响 0 行时统一返回 `RESOURCE_NOT_FOUND`。当前没有 Category API；交易写入只允许引用系统分类或当前用户拥有的分类。
+- Transaction 与 Budget API 把 `sub=userId` 下推到 Repository；跨用户与不存在统一 404。Budget 删除成功保持 200 和 `{"message":"Budget deleted"}`，删除影响 0 行时统一返回 `RESOURCE_NOT_FOUND`。认证 `GET /api/categories` 返回当前用户可访问的 `code/name/type/icon`；交易写入只允许引用系统分类或当前用户拥有的分类。
 - `default_user` 只保留为不可登录 LEGACY 历史主体。发布门禁为 `LEGACY_DEFAULT_USER_REMOVAL`。
-- Android 凭据保存与刷新、共享账本授权和最终角色体系仍待后续阶段。
+- Android 凭据保存、Refresh single-flight、每用户数据库和 personal Push/Pull 已实现；共享账本授权和最终角色体系仍待后续阶段。
 
 ## 认证审计验收
 
@@ -202,6 +202,7 @@ DB_PASSWORD
 - 2026-07-19 最终验收先确认临时 Schema 零残留以及 Compose project、service 和两个 volume 标签归属，再仅重建本项目 dev/test volume。
 - dev/test 的 Flyway V1–V4 均各有一条成功记录；122 个后端测试连续运行两次均为 0 failures/0 errors。
 - 两次 `bootRun` 的 `/api/health` 均返回 200；31 字节验证码 Pepper 的负向启动以非零状态拒绝，8080 未监听。启动日志秘密扫描通过，验收未调用真实邮件端点。
+- Task 25 使用 `postgres-test` 与随机临时 schema 完成 V1～V5、认证 11 端点、V5 幂等/版本、双设备 Session 和 Android 跨端验收。完整后端测试连续两轮均为 162 tests、0 failures、0 errors；普通阶段唯一条件跳过的 Device harness 随后以 `TASK25_DEVICE_E2E=true` 显式执行为 1/1、无跳过。邮件只使用 Fake，未连接真实 SMTP。
 
 ## AI 集成：待设计
 
@@ -233,8 +234,8 @@ AI 调用原则上放在后端，Android 只通过受控后端 API 发起请求�
 ## 后端审查清单
 
 - [ ] 核对 Controller、Service、Repository、DTO、Entity 的边界。
-- [ ] 核对 API 请求、响应、状态码与 Android Retrofit 契约。
-- [ ] 核对 Entity 与 Flyway Schema、约束和索引。
+- [x] 核对 V5 API 请求、响应、状态码与 Android Retrofit 契约。
+- [x] 核对 V1～V5 Entity 与 Flyway Schema、约束和索引。
 - [x] 建立安全隔离的测试数据库和 test profile。
 - [x] 移除测试中的 Flyway clean，并在 migration 前校验测试目标。
 - [ ] 区分开发、测试、生产配置。

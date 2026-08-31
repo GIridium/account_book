@@ -44,6 +44,15 @@ $env:DB_PASSWORD = "<本地开发数据库密码>"
 - 限流 Bucket 与 Token/Session 清理均使用小批量有界循环；每批由独立事务 Bean 执行，候选查询使用稳定顺序和 `FOR UPDATE SKIP LOCKED`，单次调度最多 20 批或 5 秒。
 - `default_user` 只保留为不可登录 LEGACY 历史主体。发布门禁：`LEGACY_DEFAULT_USER_REMOVAL`。
 
+## 已实现 V5 personal 业务契约
+
+- `GET /api/categories` 返回当前用户可访问的稳定 `code/name/type/icon`，不向 Android 暴露数据库 categoryId。
+- Transaction 使用当前用户范围的 `clientTransactionId`、`mutationId`、`expectedVersion` 与稳定 `bookKey=personal`；相同幂等标识的相同内容安全重放，不同内容或版本冲突稳定返回 409。
+- Budget 使用 `bookKey + categoryCode` 作为业务身份，并以 `mutationId` 和 `expectedVersion` 提供幂等与乐观并发控制。
+- Transaction/Budget 的跨用户与不存在继续统一 404；普通业务请求只验证无状态 Access Token，不逐请求查询 Session、Refresh Token、用户状态或 tokenVersion。
+- 数据库 migration 当前为 V1～V5；V1～V4 受保护且未在 Android Cutover 实施中修改。
+- Redis 尚未接入；限流、Session 和 Refresh 状态继续由 PostgreSQL 承担。
+
 ## 测试
 
 测试必须使用独立的 `postgres-test`，不得连接开发数据库、主机 `5432` 或生产数据库：
@@ -63,6 +72,8 @@ test profile 不回退到普通 `DB_*`。数据库目标和实际数据库名会
 测试报告位于 `backend/build/reports/tests/test/index.html`。
 
 2026-07-19 审计验收在安全重建且标签验证通过的本项目 dev/test volume 上完成：dev/test 的 V1–V4 均各有一条成功记录，122 个后端测试连续运行两次均为 0 failures/0 errors，两次 `bootRun` 的 `/api/health` 均返回 200，31 字节 `AUTH_CODE_PEPPER` 的负向启动以非零状态拒绝且 8080 未监听。验收未调用任何真实邮件端点。
+
+Task 25 最终验收使用 healthy `postgres-test`、`TEST_DB_*` 和随机临时 schema；V1～V5 各有一条成功 migration。完整后端测试通过 `--rerun-tasks` 连续两轮均为 162 tests、0 failures、0 errors。普通阶段唯一按环境条件跳过的 Device harness 已设置 `TASK25_DEVICE_E2E=true` 单独真实执行为 1/1、无跳过，覆盖 Fake 邮件、Android 双设备认证/Refresh、V5 CRUD、响应丢失重放、冲突和账户生命周期；未连接真实 SMTP。
 
 ## 安全默认值
 

@@ -446,3 +446,19 @@
 - 真机：TGR-W10、API 31、arm64-v8a；真实冷启动个人账本首屏 `TotalTime 578 ms`、`WaitTime 581 ms`。受控分段无 ANR、无限等待、重复 Refresh/开库或应用主线程 I/O；没有新增产品毫秒阈值。
 - 清理与冻结：Fake 邮件、后端、8080、ADB reverse、随机 schema、测试 DB/sidecar、包装材料、临时文件、fixture 和 test alias 全部归零；秘密扫描负向退出 7、真实范围退出 0。Stable 包稳定 metadata、Git HEAD/ref/status 不变，未访问 Stable 数据目录。
 - 完整证据：`docs/android-auth/evidence/final-acceptance.md`。Task 26 未开始；未 push、merge 或 amend。
+
+## 2026-08-31 — Task 26 最终文档同步与发布范围审计
+
+- 开始 HEAD：`c277925e6b73559fc736fd9576c53f2380e17db9`；分支 `feature/android-auth-cutover`；开始时工作区干净、无 upstream，Stable HEAD/ref 为 `d84fcb673aad75e2dee31aeda13bf140eb653711` 且工作区干净。
+- Task 11A～12：Debug/Stable 包身份隔离、新每用户 Room schema、Category 用户级目录、单活 SQLCipher 数据库管理与旧运行时入口退役均已实现；旧 `account_book_db` 只允许存在性检查。
+- Task 13～16：三客户端与 V5 API、Refresh single-flight/条件凭据轮换、认证状态机/数据库门，以及登录、注册、验证、重发、忘记/重置密码 Compose 流程均已实现。
+- Task 17～21：Transaction/Budget/Category personal UI、本地原子 Outbox、合并与冻结、顺序/失败隔离、安全 Push 和逐实体类型完整 Pull 均已实现。
+- Task 22～23：真实同步事件驱动的状态/失败/冲突 UI，以及当前设备退出、全部设备退出、离线锁定/本机退出和当前账号本机数据清除均已实现；正常 Idle 不显示常驻联网或同步横幅。
+- Task 24～25：TM-001～TM-070 分层覆盖、后端双轮、Fake 邮件、双设备跨端 E2E、Budget DELETE 收敛、真机冷启动/主线程 I/O 和秘密扫描均已完成；显式 Device harness 为 1/1、无跳过。
+- Task 26：仅同步 README、架构、后端、项目记忆、工作流、风险、测试矩阵、进度和最终 evidence，并新增两个 Legacy 门禁文件；没有修改业务代码、测试行为、Room schema、Flyway migration、Gradle、Manifest 或资源。
+- 未重复完整 E2E：本任务为纯文档，引用基线提交中的 `docs/android-auth/evidence/final-acceptance.md`；只执行文档编码、占位符、秘密、受保护范围、提交历史和 `git diff --check` 门禁。
+- 未完成功能：Redis、正式 AI、共享账本成员/权限/API/同步、WorkManager 后台同步、快速账号切换、多币种、生产部署与完整生产 API/运维文档。
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：未解决并阻断公开发布；旧库继续隔离保留，不读取、不迁移、不覆盖、不静默删除，等待产品明确迁移、导出或删除方案。
+- `LEGACY_DEFAULT_USER_REMOVAL`：未解决并阻断公开发布；Task 26 不删除或修改 LEGACY `default_user`，等待独立后端设计、测试、migration/数据处置验收。
+- 下一步：暂停并等待最终复审和安全整合指令；不得自行合入 `feature/android-auth`。
+- 未 push、merge、rebase、reset 或 amend。

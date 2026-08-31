@@ -1,6 +1,6 @@
 # Account Book Monorepo
 
-这是一个采用 Kotlin 技术栈的记账应用单仓库，包含 Android 客户端和 Spring Boot 后端服务。后端认证、Token 生命周期、基础限流和业务数据用户隔离已经实现；Android 认证接入与 AI 功能仍在后续阶段。
+这是一个采用 Kotlin 技术栈的记账应用单仓库，包含 Android 客户端和 Spring Boot 后端服务。后端认证、V5 个人账本契约，以及 Android 认证、每用户加密数据库和前台同步链路已经实现并完成本地跨端验收；正式 AI、共享账本和生产发布仍在后续阶段。
 
 ## 当前开发状态
 
@@ -8,26 +8,29 @@
 
 - Android 客户端位于 `android/`，使用 Kotlin、Jetpack Compose、Room 和 Retrofit。
 - 后端服务位于 `backend/`，使用 Kotlin、Spring Boot、Spring Data JPA、Flyway 和 PostgreSQL。
-- Android `testDebugUnitTest` 和 `assembleDebug` 已通过，能够生成 debug APK。
-- 后端测试已在独立 PostgreSQL 16 测试容器上通过，`TransactionApiTest` 不再执行 Flyway clean。
+- Android Task 25 完整 JVM 为 140/140；Debug、Release、Test APK 均构建成功，完整 Cutover instrumentation 为 87 tests、0 failures、0 errors，真实设备参数用例由显式 Device E2E 单独执行通过。Release APK 只构建、未安装。
+- 后端 Task 25 完整测试在独立 PostgreSQL 16 `postgres-test` 上连续两轮均为 162 tests、0 failures、0 errors；唯一环境条件跳过的 Device harness 已通过 `TASK25_DEVICE_E2E=true` 显式执行为 1/1、无跳过。
 - `GET /api/health` 返回 `HTTP 200 OK`。
 - `DELETE /api/transactions/{id}` 成功时返回 `HTTP 204 No Content`。
 - 后端错误响应使用稳定 DTO，HTTP 500 不返回内部异常消息；默认关闭堆栈和 SQL 输出。
 - 后端提供 11 个 `/api/auth` 端点，使用 Argon2id、15 分钟 RS256 Access Token、30 天滑动 Session 和严格轮换的不透明 Refresh Token。
-- 邮箱验证成功自动登录；密码重置成功不自动登录。Transaction、Budget 与 Category API 按 JWT `sub` 隔离。
-- Android Cutover 已实现认证、安全凭据、每用户 SQLCipher Room，以及 personal 账本的 Transaction/Budget 本地原子 Outbox 和 Category 完整缓存；网络 Push/Pull 与冲突处理仍未实现。
+- 邮箱验证成功自动登录；密码重置成功不自动登录。V5 Transaction、Budget 与 Category API 按 JWT `sub` 隔离，并提供稳定 categoryCode、幂等 mutation 与乐观版本契约。
+- Android Cutover 已实现安全凭据、每用户 SQLCipher Room、登录/注册/邮箱验证与密码流程，以及 personal 账本 Transaction/Budget/Category UI、本地原子 Outbox、Push、完整 Pull、冲突处理、同步状态和账户生命周期。
+- 正常联网且没有同步活动或持久问题时不显示常驻同步横幅；离线、同步中、部分失败、失败、冲突和重新认证状态才显示对应受控提示，真实完整同步完成只短暂提示。
 - 忘记密码和重发验证邮件只在请求线程完成规范化、双维度限流和有界入队：接受后统一返回 202，执行器不可用时统一返回 503，不在响应时序中查询账号或等待 SMTP。
 - 认证限流先在独立短事务中消费 IP Bucket，再消费 subject Bucket；IP 已拒绝时不计算或写入 subject。限流 Bucket、Refresh Token 和 Session 都由有界多批任务清理。
 - 2026-07-19 认证审计验收在重建后的独立 dev/test 数据库上完成：V1–V4 各一条成功记录，后端 122 个测试连续运行两次均为 0 failures/0 errors，两次 `bootRun` health 均为 200，弱 Pepper 启动被拒绝。
 
 ### 尚未完成
 
-- Android 业务 Outbox 的网络 Push/Pull、冲突解决与发布验收。
+- `LEGACY_ANDROID_DATABASE_DISPOSITION`：旧 `account_book_db` 继续隔离保留，尚未决定迁移、导出或删除方案。
+- `LEGACY_DEFAULT_USER_REMOVAL`：后端不可登录 LEGACY `default_user` 的数据处置仍是公开发布阻断项。
 - AI 服务集成。
+- 共享账本成员、权限、API、Android 入口与同步。
 - 完整 API 文档。
 - 面向生产环境的配置、日志、安全和部署方案。
 
-共享账本授权、Android 认证接入、AI 提供商、最终角色体系和生产部署平台仍需后续设计确认。
+共享账本授权、AI 提供商、最终角色体系和生产部署平台仍需后续设计确认。Redis、WorkManager 后台同步、快速账号切换和多币种不属于当前已实现范围。
 
 ## 仓库结构
 
@@ -93,7 +96,7 @@ debug APK 通常生成在：
 android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Android 模拟器访问本机后端时，当前客户端默认使用 `http://10.0.2.2:8080/`。真机联调需要根据本地网络环境调整地址；不得把后端数据库凭据或 AI API Key 放入客户端。
+Android 模拟器 Debug 访问本机后端时使用 `http://10.0.2.2:8080/`；非模拟器 Debug 使用 `http://127.0.0.1:8080/`，真机联调通过显式 ADB reverse 映射。客户端不自动探测或回退局域网地址；Release HTTPS allowlist 为空时 fail closed。不得把后端数据库凭据或 AI API Key 放入客户端。
 
 ## 本地 PostgreSQL
 
@@ -201,7 +204,7 @@ DB_PASSWORD
 
 项目没有配置让 Spring Boot 自动加载根 `.env` 或 `backend/.env`，因此后端变量应通过当前进程环境、IDE Run Configuration 或部署环境注入。根 `.env` 仅用于 Docker Compose。
 
-数据库结构由 Flyway migration 管理。默认启用 `validate-on-migrate` 并关闭 `baseline-on-migrate`：空数据库和已有 Flyway history 的数据库可以正常迁移，非空但未受 Flyway 管理的数据库会拒绝自动接管。V1–V3 不得修改；V4 的本次修正仅适用于尚未发布的当前分支，后续已经执行或共享的 migration 不应直接修改。
+数据库结构由 Flyway migration 管理。默认启用 `validate-on-migrate` 并关闭 `baseline-on-migrate`：空数据库和已有 Flyway history 的数据库可以正常迁移，非空但未受 Flyway 管理的数据库会拒绝自动接管。当前包含 V1～V5；V5 提供 Android 同步契约，V1～V4 已由 Git blob 与规范 LF SHA-256 保护，不得修改。
 
 ## 错误响应
 
@@ -227,7 +230,7 @@ DB_PASSWORD
 
 ## 分支协作
 
-- 当前 monorepo 迁移分支为 `chore/monorepo-migration`。
+- Android Auth Cutover 当前验收分支为 `feature/android-auth-cutover`；在最终安全整合指令前不得自行合入 `feature/android-auth`。
 - 修改前先阅读本 README、相关 `AGENTS.md` 和架构文档。
 - API 契约变更必须同时检查 Android 与后端调用方。
 - 避免在同一改动中混入无关的前后端大规模修改。

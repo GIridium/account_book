@@ -29,9 +29,11 @@
 - 使用 Jetpack Compose 构建界面。
 - Cutover 使用每用户独立 SQLCipher Room 保存 personal 账目、预算、分类缓存和待处理 Outbox。
 - 三个受控 OkHttp/Retrofit client 隔离 public auth、authorized 与 refresh；authorized client 承载认证后业务 API。
-- 当前模拟器后端地址为 `http://10.0.2.2:8080/`。
-- Transaction/Budget 本地写与 Outbox 已原子提交；Category 响应完整验证后整批发布。网络 Push/Pull、冲突处理和远端同步状态尚未实现。
-- 已存在 AI 聊天界面，但当前仅使用本地固定规则生成示例回复，不是正式 AI 集成。
+- Debug origin 由单一策略选择：模拟器为 `http://10.0.2.2:8080/`，非模拟器为 `http://127.0.0.1:8080/`；Release 仅接受明确配置的 HTTPS allowlist，未配置时 fail closed。
+- Transaction/Budget 本地写与 Outbox 原子提交；同步使用冻结 operation/mutation/version/payload 的 Push，以及逐实体类型完整验证后事务合并的 Pull。
+- Category 响应完整验证后在当前用户数据库中整批发布；同步失败与持久冲突保存在该数据库并由当前用户 UI 处理。
+- 认证、回前台、前台网络恢复和本地写入只请求同一 `SyncCoordinator` single-flight；正常 Idle 不显示常驻横幅，离线、同步中、失败、冲突等状态才显示受控提示。
+- 源码仍保留一个使用本地固定规则的旧 AI 示例页面，但 Cutover personal 导航不暴露该入口；它不是正式 AI 集成。
 
 ### Backend
 
@@ -41,7 +43,7 @@
 - Controller 调用 Service，Service 通过 Repository 访问数据。
 - Spring Data JPA 负责对象与关系数据库之间的数据访问。
 - Flyway 管理 PostgreSQL 数据库结构。
-- 已实现健康检查、11 个认证端点、账单 CRUD 和预算相关接口。
+- 已实现健康检查、11 个认证端点，以及 V5 Transaction、Budget、Category 接口。
 - Spring Security 验证 15 分钟 RS256 Access Token；Transaction、Budget、Category 按 JWT `sub` 在 Repository 查询中隔离。
 - PostgreSQL 保存 Session、Refresh Token、challenge 和限流桶；`default_user` 仅保留为不可登录 LEGACY 历史主体。
 
@@ -52,7 +54,7 @@ PostgreSQL 是后端持久化数据库：
 - 只能由后端通过受控配置访问。
 - Android 客户端不得直接连接 PostgreSQL。
 - Android 客户端不得保存后端数据库地址、用户名或密码。
-- 数据库结构变更通过新增 Flyway migration 管理。
+- 数据库结构变更通过新增 Flyway migration 管理；当前 V1～V5 已验证，V1～V4 受保护且未因 Cutover 修改。
 
 ### 本地后端基础设施
 
@@ -83,17 +85,11 @@ Compose UI → Repository → Retrofit → Backend API
 Backend Controller → Service → Repository → JPA → PostgreSQL
 ```
 
-当前 Cutover Android Repository 属于活动用户组件，Room 本地写不直接发网。以下问题仍属于后续事项：
-
-- 本地记录与服务端记录的主键和状态如何对应。
-- 离线修改如何排队和重试。
-- 同一记录在两端同时修改时如何解决冲突。
-- 拉取失败、部分成功或重复请求时如何保证一致性。
-- 用户切换后如何隔离本地数据。
+当前 Cutover Android Repository 属于活动用户组件，Room 本地写先与 Outbox 原子提交，不在 UI 写事务中直接发网。`SyncCoordinator` 随后串行执行 Push 和完整 Pull；本地 UUID、远端身份、mutation、expectedVersion 与持久冲突各自独立。A→B 切换会撤销旧组件和数据库 handle，迟到响应不得写入新用户数据库。
 
 ## 目标架构规则
 
-以下规则中后端认证与用户隔离、Android Cutover 认证及 personal 本地业务入口已经实现；AI 和业务同步仍未完成：
+以下规则中后端认证与用户隔离、Android Cutover 认证、personal 本地业务入口及前台同步已经实现；AI、共享账本和生产部署仍未完成：
 
 - Android 通过后端 API 访问服务端业务数据，不直接访问 PostgreSQL。
 - 后端继续承担业务规则、数据访问、安全边界和外部服务集成。
@@ -120,7 +116,7 @@ Android
 - Access Token 为 15 分钟无状态 RS256 JWT；普通业务请求不查询撤销状态。
 - PostgreSQL Session 为 30 天滑动有效期，Refresh Token 严格轮换并检测 USED 重放。
 - 邮箱验证成功自动登录；密码重置不自动登录。
-- Android 凭据安全存储、刷新 single-flight 与 Room 用户绑定仍属于 `feature/android-auth`。
+- Android 凭据安全存储、刷新 single-flight、认证状态机与 Room 用户绑定已在 Cutover 分支实现并通过 Task 25 双设备跨端验收。
 - 共享账本授权和最终角色体系不属于本阶段。
 
 ### AI 集成

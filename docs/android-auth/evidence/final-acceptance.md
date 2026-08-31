@@ -62,4 +62,39 @@
 - 秘密扫描负向 fixture 正确以退出码 7 拒绝；删除 fixture 后，源码、测试/JUnit 输出和真机目标进程 Logcat 扫描退出码 0。没有输出 Token、密码、验证码、完整响应、数据库密钥、userId 或完整数据库路径。
 - Stable 两设备的包路径、version、签名与安装时间稳定字段保持不变；Stable Git 分支、HEAD/ref 与工作区保持冻结。
 
-Task 26 未开始；没有 push、merge 或 amend。
+截至 Task 25 提交，Task 26 尚未开始；没有 push、merge 或 amend。
+
+## Task 26 文档同步与发布范围审计
+
+- `TASK_26_BASE_SHA`：`c277925e6b73559fc736fd9576c53f2380e17db9`。
+- Task 25 evidence 与基线提交范围一致；其中明确记录普通后端阶段的条件 skipped，以及随后 `TASK25_DEVICE_E2E=true` 的真实执行结果 1/1、0 skipped、39.764 秒。
+- 本轮只修改 10 份既有权威文档并新增 2 份 Legacy 门禁文档；Android/后端生产源码、测试、Gradle、Manifest、资源、Room schema、Flyway migration 与 `compose.yaml` 零修改。
+- TM-001～TM-070 的需求和断言没有改变。`TEST_MATRIX.md` 仅按 Task 26 当前用户明确授权追加验收关闭审计，是原计划只读清单的唯一显式例外。
+
+以下命令均从仓库根目录执行；`IMPLEMENTATION_BASE_SHA=8d21a92a8d7bfaeb1d2e0588e70bd955b350972d`，Task 26 提交前以 `HEAD=c277925e6b73559fc736fd9576c53f2380e17db9` 加工作树候选 diff 审计：
+
+```powershell
+git status --short --branch
+git log --oneline --decorate 8d21a92a8d7bfaeb1d2e0588e70bd955b350972d..HEAD
+git log --merges --oneline 8d21a92a8d7bfaeb1d2e0588e70bd955b350972d..HEAD
+git diff --check 8d21a92a8d7bfaeb1d2e0588e70bd955b350972d HEAD
+git diff --exit-code 8d21a92a8d7bfaeb1d2e0588e70bd955b350972d HEAD -- backend/src/main/resources/db/migration/V1__Init_Schema.sql backend/src/main/resources/db/migration/V2__Add_Income_Categories.sql backend/src/main/resources/db/migration/V3__Add_Budget_Table.sql backend/src/main/resources/db/migration/V4__Add_Authentication_Schema.sql
+git diff --exit-code 8d21a92a8d7bfaeb1d2e0588e70bd955b350972d HEAD -- compose.yaml docs/superpowers/specs/2026-07-20-android-authentication-and-user-data-design.md docs/android-auth/DECISIONS.md docs/android-auth/INVARIANTS.md docs/superpowers/plans/2026-07-21-android-authentication-and-user-data-implementation-plan.md
+git diff --check
+git diff --name-only c277925e6b73559fc736fd9576c53f2380e17db9 -- backend/src/main/resources/db/migration
+git diff --name-only -- android/app/src backend/src android/app/build.gradle.kts backend/build.gradle.kts compose.yaml
+rg -n "account_book_db" android/app/src/main/java --glob '*.kt'
+rg -n -i "redis|lettuce|redisson" android/app/src/main/java backend/src/main/kotlin android/app/build.gradle.kts backend/build.gradle.kts --glob '*.kt' --glob '*.kts'
+android/scripts/check-sensitive-output.ps1 -Mode Scan
+```
+
+结果摘要：
+
+- 上述 Git 命令退出码均为 0；Redis `rg` 扫描退出码 1 表示零命中；实施历史共 36 个普通提交，merge commit 为 0。
+- `IMPLEMENTATION_BASE_SHA..Task 25 HEAD` 的 V1～V4 和五个其他受保护文件零差异；Task 26 候选对 V1～V5、Room schema、源码、测试、Gradle、Manifest、资源和 Compose 均为零修改。
+- 旧库生产扫描只命中 `LegacyDatabaseDetector` 的精确常量；实现仅调用 `File.isFile`，没有 open/read/upload/delete。
+- Redis 客户端/依赖扫描零命中。旧 AI 本地示例只有定义文件、无 Cutover 调用点；共享只保留历史后端实体和 schema/bookKey 扩展位，没有共享 Controller/Service/API、Android入口、成员权限或同步实现。
+- Room 继续为每用户 SQLCipher `UserDatabase` schema version 1；未新增 migration。
+- Task 26 文档执行 UTF-8 无 BOM、尾随空白、占位符、秘密和 `git diff --check` 检查；最终提交后同一范围命令须再次复核，并在 Task 26 最终报告中记录完整 SHA。
+
+发布结论：Task 11A～25 的计划实现与本地验收已经完成，Task 26 文档同步完成；但 `LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 均未取得产品数据处置决定，继续阻断公开发布。本分支不得自行合入 `feature/android-auth`。
