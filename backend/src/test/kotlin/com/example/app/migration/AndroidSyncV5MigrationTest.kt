@@ -27,6 +27,24 @@ class AndroidSyncV5MigrationTest {
     private lateinit var environment: Environment
 
     @Test
+    fun `protected migration checksum normalizes only UTF-8 CRLF bytes`() {
+        val lf = "alpha\nbeta\n".toByteArray(Charsets.UTF_8)
+        val crlf = "alpha\r\nbeta\r\n".toByteArray(Charsets.UTF_8)
+        val baseline = protectedMigrationSha256(lf)
+
+        assertEquals(baseline, protectedMigrationSha256(crlf))
+        assertNotEquals(baseline, protectedMigrationSha256("alpha\nBeta\n".toByteArray(Charsets.UTF_8)))
+        assertNotEquals(
+            baseline,
+            protectedMigrationSha256(
+                byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte()) + lf,
+            ),
+        )
+        assertNotEquals(baseline, protectedMigrationSha256("alpha\rbeta\n".toByteArray(Charsets.UTF_8)))
+        assertNotEquals(baseline, protectedMigrationSha256(lf + "tail".toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
     fun `empty schema migrates through V5 with the complete sync contract`() = withSchema { context ->
         context.flyway().migrate()
 
@@ -363,23 +381,47 @@ class AndroidSyncV5MigrationTest {
     }
 
     private fun assertProtectedMigrationChecksums() {
+        // V1-V3 previously recorded a CRLF checkout hash. These values protect the same Git LF blobs;
+        // no migration content changed when the cross-platform baseline was corrected.
         val expected = linkedMapOf(
             "db/migration/V1__Init_Schema.sql" to
-                "e17f2ae69051320f89d320f557a207182ea21caea9aec43b75d92879d8108dc3",
+                "f3a4e350745fef2794d1ba3c695cfa6830658a44c5660b2ef002f76324c72a57",
             "db/migration/V2__Add_Income_Categories.sql" to
-                "4f04f0d1712dd91f12e111bded324bdf8f1791a052cd7394553035fb38500456",
+                "12432a01156ac5fa4adb423c085b526393e4b6983ecbe88c80d6f5e21633d908",
             "db/migration/V3__Add_Budget_Table.sql" to
-                "37351a160e49abc196e1b47b72214858ec8a271cddb4f327d5e619e073c4c4de",
+                "a4d739c713f074e52d67fdcf2b2f2dca4e145718c5eebf4d95a8bc5bb9a5054e",
             "db/migration/V4__Add_Authentication_Schema.sql" to
                 "c8bab8856c660f2bea65502a97c257a69e9528451ff5a048d32130ace609d9fc",
         )
         expected.forEach { (resource, sha256) ->
             val bytes = requireNotNull(javaClass.classLoader.getResourceAsStream(resource)).use { it.readAllBytes() }
-            val actual = MessageDigest.getInstance("SHA-256")
-                .digest(bytes)
-                .joinToString("") { "%02x".format(it) }
+            val actual = protectedMigrationSha256(bytes)
             assertEquals(sha256, actual, resource)
         }
+    }
+
+    private fun protectedMigrationSha256(utf8Bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(normalizeCrlfBytes(utf8Bytes))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun normalizeCrlfBytes(utf8Bytes: ByteArray): ByteArray {
+        val normalized = ByteArray(utf8Bytes.size)
+        var readIndex = 0
+        var writeIndex = 0
+        while (readIndex < utf8Bytes.size) {
+            if (
+                utf8Bytes[readIndex] == '\r'.code.toByte() &&
+                readIndex + 1 < utf8Bytes.size &&
+                utf8Bytes[readIndex + 1] == '\n'.code.toByte()
+            ) {
+                normalized[writeIndex++] = '\n'.code.toByte()
+                readIndex += 2
+            } else {
+                normalized[writeIndex++] = utf8Bytes[readIndex++]
+            }
+        }
+        return normalized.copyOf(writeIndex)
     }
 
     private fun assertColumn(

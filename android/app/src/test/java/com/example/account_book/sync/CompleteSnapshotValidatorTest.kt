@@ -123,7 +123,7 @@ class CompleteSnapshotValidatorTest {
     )
 
     private companion object {
-        const val USER_ID = "00000000-0000-4000-8000-000000000801"
+        const val USER_ID = "2580101"
         const val CLIENT_ID = "00000000-0000-4000-8000-000000000802"
         const val MUTATION_ID = "00000000-0000-4000-8000-000000000803"
         const val PERSONAL = "personal"

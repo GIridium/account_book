@@ -10,6 +10,7 @@ import com.example.account_book.auth.RefreshSingleFlight
 import com.example.account_book.auth.RefreshTemporarilyUnavailable
 import com.example.account_book.auth.RequestAuthenticationTag
 import com.example.account_book.auth.TokenCoordinator
+import com.example.account_book.auth.requireCanonicalUserId
 import com.example.account_book.network.ApprovedOriginPolicy
 import com.example.account_book.network.api.RefreshApi
 import com.example.account_book.network.model.v5.AuthTokenResponseDto
@@ -111,7 +112,7 @@ internal class SharedSessionRefreshRecovery(
             val value = body ?: return null
             if (value.tokenType != "Bearer") return null
             val userId = value.user.id
-            if (!isCanonicalUuid(userId) || userId != expectedUserId) return null
+            if (!isCanonicalUserId(userId) || userId != expectedUserId) return null
             if (value.user.accountStatus != "ACTIVE") return null
             validateRawSecret(value.accessToken)
             validateRawSecret(value.refreshToken)
@@ -291,6 +292,10 @@ private fun isCanonicalUuid(value: String): Boolean = try {
 } catch (_: Exception) {
     false
 }
+
+private fun isCanonicalUserId(value: String): Boolean = runCatching {
+    requireCanonicalUserId(value)
+}.isSuccess
 
 private fun parseRetryAfter(value: String?): Long? {
     if (value == null || !RETRY_AFTER_PATTERN.matches(value)) return null

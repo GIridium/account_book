@@ -113,7 +113,7 @@ class PushEngineMockWebServerTest {
     }
 
     private companion object {
-        const val USER_ID = "00000000-0000-4000-8000-000000000131"
+        const val USER_ID = "2513002"
         const val CLIENT_ID = "00000000-0000-4000-8000-000000000511"
         const val MUTATION_ID = "00000000-0000-4000-8000-000000000512"
         const val RESPONSE = """{"id":42,"bookKey":"personal","clientTransactionId":"$CLIENT_ID","amount":123.45,"categoryCode":"expense.food","categoryName":"Food","type":"EXPENSE","remark":null,"merchant":"merchant","date":"2026-08-27","createdAt":"2026-08-27T00:00:00Z","version":1,"lastMutationId":"$MUTATION_ID"}"""

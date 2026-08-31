@@ -21,5 +21,5 @@ class PersonalBookCutoverInstrumentedTest{
   rt=UserDatabaseManager.createForInstrumentation(context,INSTALL);val h=rt.manager.open(USER);component=UserSessionComponent(USER,h,CoroutineScope(SupervisorJob()+Dispatchers.Default));val runtime=component.personalBookRuntime(api){USER}
   compose.setContent{AccountBookTheme(dynamicColor=false){PersonalBookRoot(runtime){}}};compose.onNodeWithText("个人账本").assertIsDisplayed();compose.onNodeWithText("新增账目").assertIsDisplayed();compose.onNodeWithText("预算",substring=false).performClick();compose.onNodeWithText("设置预算").assertIsDisplayed();listOf("AI","共享账本","添加账本","同步成功").forEach{compose.onAllNodesWithText(it,substring=true).assertCountEquals(0)}
  }
- companion object{const val INSTALL="00000000-0000-4000-8000-000000000321";const val USER="00000000-0000-4000-8000-000000000322"}
+ companion object{const val INSTALL="00000000-0000-4000-8000-000000000321";const val USER="2561801"}
 }

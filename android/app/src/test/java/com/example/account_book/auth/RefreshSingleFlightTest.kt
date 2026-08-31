@@ -81,7 +81,7 @@ class RefreshSingleFlightTest {
     ).authorizationSnapshot()
 
     private companion object {
-        const val USER_ID = "00000000-0000-4000-8000-000000000141"
+        const val USER_ID = "2514101"
         const val SESSION_ID = "00000000-0000-4000-8000-000000000142"
         const val ACCESS_TOKEN = "task14-access-secret-marker"
     }

@@ -86,7 +86,9 @@ internal class RequestAuthenticationTag internal constructor(
 }
 
 internal fun requireCanonicalUserId(userId: String) {
-    requireCanonicalUuid(userId, "INVALID_USER_ID")
+    require(userId.isNotEmpty() && userId.all { it in '0'..'9' }) { "INVALID_USER_ID" }
+    val parsed = userId.toLongOrNull()
+    require(parsed != null && parsed > 0L && parsed.toString() == userId) { "INVALID_USER_ID" }
 }
 
 internal fun requireCanonicalUuid(value: String, message: String) {

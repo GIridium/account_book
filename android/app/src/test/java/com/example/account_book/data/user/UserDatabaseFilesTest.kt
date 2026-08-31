@@ -45,6 +45,28 @@ class UserDatabaseFilesTest {
     }
 
     @Test
+    fun canonicalDecimalBoundaryUsersResolveToStableOpaqueLocations() {
+        val root = newRoot()
+        val files = UserDatabaseFiles(
+            File(root, "databases"),
+            File(root, "wrapped"),
+            INSTALLATION_A,
+            TEST_PREFIX,
+        )
+
+        listOf("1", "123", Long.MAX_VALUE.toString()).forEach { userId ->
+            val first = files.resolve(userId)
+            val second = files.resolve(userId)
+            assertEquals(userId, first.canonicalUserId)
+            assertEquals(first, second)
+            assertTrue(first.databaseFile.name.matches(Regex("account_book_test_task12_[0-9a-f]{64}\\.db")))
+            assertTrue(first.wrappedKeyDirectory.name.matches(Regex("[0-9a-f]{64}")))
+            assertNotEquals("$TEST_PREFIX$userId.db", first.databaseFile.name)
+            assertNotEquals(userId, first.wrappedKeyDirectory.name)
+        }
+    }
+
+    @Test
     fun usersAndInstallationsHaveIndependentOpaqueLocations() {
         val root = newRoot()
         val firstInstallation = UserDatabaseFiles(
@@ -75,7 +97,9 @@ class UserDatabaseFilesTest {
             TEST_PREFIX,
         )
 
-        assertInvalid { files.resolve(USER_A.uppercase()) }
+        listOf("", "0", "01", "+1", "-1", " 1", "1 ", "1.0", "1e1", "１２３", "9223372036854775808")
+            .forEach { candidate -> assertInvalid { files.resolve(candidate) } }
+        assertInvalid { files.resolve("00000000-0000-4000-8000-000000000009") }
         assertInvalid { files.resolve("person@example.invalid") }
         assertInvalid {
             UserDatabaseFiles(
@@ -113,7 +137,7 @@ class UserDatabaseFilesTest {
         private const val TEST_PREFIX = "account_book_test_task12_"
         private const val INSTALLATION_A = "abcdefab-cdef-4abc-8def-abcdefabc201"
         private const val INSTALLATION_B = "abcdefab-cdef-4abc-8def-abcdefabc202"
-        private const val USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa211"
-        private const val USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbb212"
+        private const val USER_A = "2512101"
+        private const val USER_B = "2512102"
     }
 }

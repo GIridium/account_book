@@ -433,3 +433,16 @@
 - 秘密扫描：受控 fixture 存在时非零退出且只报告类别/规则/脱敏位置，删除后真实源码与测试报告扫描退出 0；Cutover Debug COLD 启动后采集当前 PID 的 4,686-byte Logcat，最终扫描退出 0。未读取真实 `.env`，未扫描无关缓存或系统目录。
 - 清理与冻结：Cutover `account_book_db`、测试数据库、sidecar、测试包装目录、fixture 和 test alias 均归零；正常启动未创建用户数据库。Stable metadata SHA-256 为 `fda6070dfa6b4104607dad666ca5ce8d3edf94d0aa04e3660fb587a5633db862`，与既有冻结证据一致；Stable 分支 `feature/android-auth`、HEAD/ref `d84fcb673aad75e2dee31aeda13bf140eb653711`、工作区干净。
 - 范围：没有修改生产代码、产品行为、Room schema、同步协议、后端、设计或计划；未连接真实后端/SMTP，未操作 Docker/PostgreSQL/Redis。Task 25 保留“验证Budget DELETE响应丢失后的最终收敛，不允许Outbox永久滞留。”，本轮未开始 Task 25。
+
+## 2026-08-31 — Task 25 跨端 E2E、双设备与真机性能验收
+
+- 开始 HEAD：`626d6dbcf3892271cc105ca4c2de5eac7815585f`；分支 `feature/android-auth-cutover`；Stable Git 固定为 `feature/android-auth` / `d84fcb673aad75e2dee31aeda13bf140eb653711`。
+- 数据库与 migration：只使用 healthy `postgres-test`、`TEST_DB_*` 和随机临时 schema；V1～V5 各一条成功记录。V1～V4 Git blob 在 Stable、Cutover implementation base、Task 25 base 与当前 HEAD 一致；只修正 migration 保护测试的 CRLF checkout 基线，V1～V5 文件零修改，临时 schema 最终为 0。
+- 身份与设备：Android userId 统一为后端 Long ID 的 canonical ASCII 十进制字符串；Session/device/mutation/operation UUID 语义不变。模拟器 Debug origin 为 `10.0.2.2`，真机 Debug origin 为 `127.0.0.1` 配合显式 ADB reverse；Release 策略不变。
+- Budget DELETE：真实后端完成 DELETE 但首个响应丢失后，冻结 operation 使用相同 mutation/version 重试取得严格对应 404 并最终清除 Outbox；不接受其他方法、category、用户、组件、数据库、generation 或不完整快照证据。
+- 异步准备修复：真机 StrictMode 红灯定位到认证 UI 初始化的 Device Identity 主线程文件读取。`MainActivity` 先渲染安全准备页，`AppContainer` 在 IO 准备 Device Identity、CredentialStore 与 UserDatabaseManager，成功后才启动既有 bootstrap；失败固定 fail closed。模拟器和真机应用栈主线程 I/O 均为 0，真机单列 1 次华为系统资源读取。
+- 后端：完整测试连续两轮均为 162 tests、0 failures/errors、1 个按 `TASK25_DEVICE_E2E` 条件跳过；随后显式 Device harness 为 1/1、无跳过，覆盖 Fake 邮件、真实认证/Refresh、双设备冲突与 Session、业务 CRUD、同步恢复、退出和精确本地数据删除。
+- Android：完整 JVM 140/140；Debug/Release/test APK 构建成功，Release 未安装；最终完整模拟器 instrumentation 为 87 tests、0 failures/errors、6 个真实 E2E 参数门禁跳过，均由显式 Device harness 覆盖。
+- 真机：TGR-W10、API 31、arm64-v8a；真实冷启动个人账本首屏 `TotalTime 578 ms`、`WaitTime 581 ms`。受控分段无 ANR、无限等待、重复 Refresh/开库或应用主线程 I/O；没有新增产品毫秒阈值。
+- 清理与冻结：Fake 邮件、后端、8080、ADB reverse、随机 schema、测试 DB/sidecar、包装材料、临时文件、fixture 和 test alias 全部归零；秘密扫描负向退出 7、真实范围退出 0。Stable 包稳定 metadata、Git HEAD/ref/status 不变，未访问 Stable 数据目录。
+- 完整证据：`docs/android-auth/evidence/final-acceptance.md`。Task 26 未开始；未 push、merge 或 amend。

@@ -312,8 +312,8 @@ class BootstrapCoordinatorTest {
 
     private companion object {
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000260"
-        const val USER_A = "00000000-0000-4000-8000-000000000261"
-        const val USER_B = "00000000-0000-4000-8000-000000000262"
+        const val USER_A = "2526101"
+        const val USER_B = "2526102"
         const val SESSION_A = "00000000-0000-4000-8000-000000000263"
         const val SESSION_B = "00000000-0000-4000-8000-000000000264"
         const val ACCESS_A = "task15-bootstrap-access-a"

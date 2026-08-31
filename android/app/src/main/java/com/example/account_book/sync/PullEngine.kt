@@ -56,7 +56,7 @@ internal class PullEngine(
         val body = successfulBody(businessApi.getTransactions())
         val prepared = validator.validateTransactions(body, request, categories)
         requireCurrent(request, handle)
-        val evidence = CompleteSnapshotEvidence(
+        val evidence = CompleteTransactionSnapshotEvidence(
             request = request,
             component = component,
             handle = handle,
@@ -72,11 +72,11 @@ internal class PullEngine(
         val body = successfulBody(businessApi.getBudgets())
         val prepared = validator.validateBudgets(body, request, categoryCodes)
         requireCurrent(request, handle)
-        val evidence = CompleteSnapshotEvidence(
+        val evidence = CompleteBudgetSnapshotEvidence(
             request = request,
             component = component,
             handle = handle,
-            remoteTransactionIds = emptySet(),
+            remoteBudgetCategoryCodes = prepared.items.mapTo(linkedSetOf()) { it.categoryCode },
         )
         return PullEntityResult.Completed(merger.mergeBudgets(BudgetSnapshotEnvelope(prepared, evidence)))
     }

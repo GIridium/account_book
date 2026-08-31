@@ -259,7 +259,7 @@ class ApiSeparationTest {
         const val LOOPBACK_PORT = 8080
         const val BASE_ORIGIN = "http://127.0.0.1:8080/"
         const val MAX_TIMEOUT_MILLIS = 60_000
-        const val USER_RESPONSE = """{"id":"00000000-0000-4000-8000-000000000001","username":"user","email":"user@example.invalid","nickname":null,"accountStatus":"ACTIVE","emailVerifiedAt":"2026-08-12T00:00:00Z"}"""
+        const val USER_RESPONSE = """{"id":"2513001","username":"user","email":"user@example.invalid","nickname":null,"accountStatus":"ACTIVE","emailVerifiedAt":"2026-08-12T00:00:00Z"}"""
         const val AUTH_RESPONSE = """{"tokenType":"Bearer","accessToken":"access-value","accessTokenExpiresInSeconds":900,"refreshToken":"refresh-value","refreshTokenExpiresInSeconds":2592000,"sessionId":"00000000-0000-4000-8000-000000000002","user":$USER_RESPONSE}"""
         const val ACCEPTED_RESPONSE = """{"message":"accepted"}"""
     }
@@ -270,7 +270,7 @@ internal fun controlledTestClients(accessToken: String?): ControlledApiClients {
     if (accessToken != null) {
         coordinator.replaceSession(
             AccessSession.create(
-                canonicalUserId = "00000000-0000-4000-8000-000000000131",
+                canonicalUserId = "2513002",
                 accessToken = accessToken,
                 generation = 0,
                 sessionId = "00000000-0000-4000-8000-000000000132",

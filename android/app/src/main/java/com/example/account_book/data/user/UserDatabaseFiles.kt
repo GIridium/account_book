@@ -1,5 +1,6 @@
 package com.example.account_book.data.user
 
+import com.example.account_book.auth.requireCanonicalUserId
 import com.example.account_book.security.SecurityStorageError
 import com.example.account_book.security.SecurityStorageException
 import java.io.File
@@ -45,7 +46,12 @@ internal class UserDatabaseFiles(
     }
 
     fun resolve(userId: String): UserDatabaseLocation {
-        val canonicalUserId = canonicalUuid(userId)
+        val canonicalUserId = try {
+            requireCanonicalUserId(userId)
+            userId
+        } catch (_: Throwable) {
+            invalid()
+        }
         val ownerKey = deriveOwnerKey(canonicalUserId)
         val databaseFile = File(databaseRoot, "$databasePrefix$ownerKey.db").canonicalFile
         val keyDirectory = File(wrappedKeyRoot, ownerKey).canonicalFile

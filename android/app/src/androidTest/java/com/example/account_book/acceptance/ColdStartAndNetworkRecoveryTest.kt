@@ -169,8 +169,8 @@ class ColdStartAndNetworkRecoveryTest {
     private companion object {
         const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000510"
-        const val USER_A = "00000000-0000-4000-8000-000000000511"
-        const val USER_B = "00000000-0000-4000-8000-000000000512"
+        const val USER_A = "2551101"
+        const val USER_B = "2551102"
         const val SESSION = "00000000-0000-4000-8000-000000000513"
         val REFRESH_BYTES = "task24-controlled-refresh".toByteArray()
     }

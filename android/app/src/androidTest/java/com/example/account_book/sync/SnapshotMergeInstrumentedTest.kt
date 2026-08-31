@@ -129,6 +129,73 @@ class SnapshotMergeInstrumentedTest {
     }
 
     @Test
+    fun completeBudgetSnapshotMissingCompletesOnlyTheFrozenConfirmedDelete() = runBlocking {
+        val database = database()
+        val confirmed = localBudget(CATEGORY, UserSyncState.PENDING_DELETE, 5L)
+        val unproven = localBudget(SECOND_CATEGORY, UserSyncState.PENDING_DELETE, 6L)
+        database.categories().insert(CategoryEntity(SECOND_CATEGORY, "Transport", CategoryType.EXPENSE, null, true, 1L))
+        database.budgets().insert(confirmed)
+        database.budgets().insert(unproven)
+        val confirmedOperation = budgetDeleteOperation(confirmed, confirmed = true)
+        val unprovenOperation = budgetDeleteOperation(unproven, confirmed = false)
+        database.syncOperations().insert(confirmedOperation)
+        database.syncOperations().insert(unprovenOperation)
+
+        val summary = merger().mergeBudgets(budgetEnvelope(emptyList()))
+
+        assertEquals(1, summary.deleted)
+        assertNull(database.budgets().find(PERSONAL, CATEGORY))
+        assertNull(database.syncOperations().findByOperationId(confirmedOperation.operationId))
+        assertNotNull(database.budgets().find(PERSONAL, SECOND_CATEGORY))
+        assertNotNull(database.syncOperations().findByOperationId(unprovenOperation.operationId))
+    }
+
+    @Test
+    fun presentInvalidAndDuplicateBudgetSnapshotsNeverCompletePendingDelete() = runBlocking {
+        val database = database()
+        val pending = localBudget(CATEGORY, UserSyncState.PENDING_DELETE, 5L)
+        database.budgets().insert(pending)
+        val operation = budgetDeleteOperation(pending, confirmed = true)
+        database.syncOperations().insert(operation)
+
+        val present = merger().mergeBudgets(budgetEnvelope(listOf(budget(5L, pending.limitCents))))
+        assertEquals(0, present.deleted)
+        assertNotNull(database.budgets().find(PERSONAL, CATEGORY))
+        assertNotNull(database.syncOperations().findByOperationId(operation.operationId))
+
+        val component = requireNotNull(component)
+        val invalidPull = PullEngine(
+            component = component,
+            businessApi = PullFakeApi(
+                budgetResponse = Response.success(
+                    listOf(budget(5L, pending.limitCents), budget(6L, pending.limitCents)),
+                ),
+            ),
+            validator = CompleteSnapshotValidator(),
+            merger = merger(),
+            currentAuthentication = { authentication },
+        ).pullCompleteSnapshots()
+
+        assertTrue(invalidPull.budgets is PullEntityResult.Failed)
+        assertNotNull(database.budgets().find(PERSONAL, CATEGORY))
+        assertNotNull(database.syncOperations().findByOperationId(operation.operationId))
+    }
+
+    @Test
+    fun budgetSnapshotDeleteRollsBackEntityAndOutboxTogether() = runBlocking {
+        val database = database()
+        val pending = localBudget(CATEGORY, UserSyncState.PENDING_DELETE, 5L)
+        database.budgets().insert(pending)
+        val operation = budgetDeleteOperation(pending, confirmed = true)
+        database.syncOperations().insert(operation)
+        val failing = merger(SnapshotMergeObserver { throw IllegalStateException("CONTROLLED_MERGE_FAILURE") })
+
+        assertTrue(runCatching { failing.mergeBudgets(budgetEnvelope(emptyList())) }.isFailure)
+        assertNotNull(database.budgets().find(PERSONAL, CATEGORY))
+        assertNotNull(database.syncOperations().findByOperationId(operation.operationId))
+    }
+
+    @Test
     fun advancedAndMissingPendingUpdatesBecomeIsolatedConflicts() = runBlocking {
         val database = database()
         val advanced = localTransaction(LOCAL_UPDATE, 42L, CLIENT_2, UserSyncState.PENDING_UPDATE, 4L)
@@ -263,7 +330,12 @@ class SnapshotMergeInstrumentedTest {
         val prepared = CompleteSnapshotValidator().validateTransactions(items, request, mapOf(CATEGORY to CategoryType.EXPENSE))
         return TransactionSnapshotEnvelope(
             prepared,
-            CompleteSnapshotEvidence(request, component, handle, prepared.items.mapTo(linkedSetOf()) { it.remoteId }),
+            CompleteTransactionSnapshotEvidence(
+                request,
+                component,
+                handle,
+                prepared.items.mapTo(linkedSetOf()) { it.remoteId },
+            ),
         )
     }
 
@@ -272,7 +344,15 @@ class SnapshotMergeInstrumentedTest {
         val handle = component.databaseHandle()
         val request = SnapshotRequestIdentity(USER_A, 1L, SyncEntityType.BUDGET, PERSONAL)
         val prepared = CompleteSnapshotValidator().validateBudgets(items, request, setOf(CATEGORY))
-        return BudgetSnapshotEnvelope(prepared, CompleteSnapshotEvidence(request, component, handle, emptySet()))
+        return BudgetSnapshotEnvelope(
+            prepared,
+            CompleteBudgetSnapshotEvidence(
+                request,
+                component,
+                handle,
+                prepared.items.mapTo(linkedSetOf()) { it.categoryCode },
+            ),
+        )
     }
 
     private fun database(): UserDatabase = requireNotNull(component).databaseHandle().database()
@@ -331,6 +411,47 @@ class SnapshotMergeInstrumentedTest {
         lastMutationId = UUID.fromString(MUTATION_ID),
         syncState = state,
     )
+
+    private fun localBudget(
+        categoryCode: String,
+        state: UserSyncState,
+        version: Long,
+    ) = BudgetEntity(
+        bookKey = PERSONAL,
+        categoryCode = categoryCode,
+        limitCents = 50_000L,
+        spentCents = 1_000L,
+        serverVersion = version,
+        lastMutationId = UUID.fromString(MUTATION_ID),
+        syncState = state,
+    )
+
+    private fun budgetDeleteOperation(entity: BudgetEntity, confirmed: Boolean) = SyncOperationEntity(
+        operationId = operationId(UUID.nameUUIDFromBytes(entity.categoryCode.toByteArray())),
+        entityType = SyncEntityType.BUDGET,
+        entityLocalId = "$PERSONAL|${entity.categoryCode}",
+        knownRemoteId = null,
+        bookKey = PERSONAL,
+        categoryCode = entity.categoryCode,
+        operationType = SyncOperationType.DELETE,
+        mutationId = UUID.fromString(MUTATION_ID),
+        expectedVersion = entity.serverVersion,
+        normalizedTargetState = budgetDeleteTarget(entity.categoryCode, confirmed),
+        attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT,
+        status = SyncOperationStatus.RETRYABLE_FAILURE,
+        retryCount = 1,
+        nextAttemptAt = 1L,
+        lastErrorCategory = "TRANSPORT_FAILURE",
+        safeErrorCategory = "TRANSPORT_FAILURE",
+        deleteWasConfirmedSynced = confirmed,
+        deleteRemoteIdEvidence = null,
+    )
+
+    private fun budgetDeleteTarget(categoryCode: String, confirmed: Boolean): String =
+        "budget-delete-v1" + field("bookKey", PERSONAL) + field("categoryCode", categoryCode) +
+            field("confirmedSynced", confirmed.toString())
+
+    private fun field(name: String, value: String): String = "|$name=${value.length}:$value"
 
     private fun operation(
         entity: TransactionEntity,
@@ -392,8 +513,8 @@ class SnapshotMergeInstrumentedTest {
         const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         const val LEGACY_DATABASE = "account_book_db"
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000810"
-        const val USER_A = "00000000-0000-4000-8000-000000000811"
-        const val USER_B = "00000000-0000-4000-8000-000000000812"
+        const val USER_A = "2581101"
+        const val USER_B = "2581102"
         const val CLIENT_1 = "00000000-0000-4000-8000-000000000821"
         const val CLIENT_2 = "00000000-0000-4000-8000-000000000822"
         const val CLIENT_3 = "00000000-0000-4000-8000-000000000823"
@@ -409,6 +530,7 @@ class SnapshotMergeInstrumentedTest {
         const val MUTATION_ID = "00000000-0000-4000-8000-000000000841"
         const val PERSONAL = "personal"
         const val CATEGORY = "expense.food"
+        const val SECOND_CATEGORY = "expense.transport"
     }
 }
 

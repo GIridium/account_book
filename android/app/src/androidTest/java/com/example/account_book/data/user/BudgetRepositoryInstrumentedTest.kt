@@ -37,5 +37,5 @@ class BudgetRepositoryInstrumentedTest {
     private suspend fun fixture(user:String,ids:()->UUID,observer:BudgetWriteObserver=BudgetWriteObserver.NONE):F{val rt=runtime?:UserDatabaseManager.createForInstrumentation(context,INSTALL).also{runtime=it};users+=user;val h=rt.manager.open(user);val db=h.database();db.categories().insert(CategoryEntity(CAT,"Food",CategoryType.EXPENSE,null,true,1));val c=UserSessionComponent(user,h,CoroutineScope(SupervisorJob()+Dispatchers.Default)).also{components+=it};return F(c,BudgetRepository(c,ids,observer),db)}
     private fun ids(vararg n:Int):()->UUID{val q=ArrayDeque(n.map{UUID.fromString("00000000-0000-4000-8000-"+it.toString().padStart(12,'0'))});return{q.removeFirst()}}
     private class F(val component:UserSessionComponent,val repo:BudgetRepository,val db:UserDatabase)
-    companion object{const val INSTALL="00000000-0000-4000-8000-000000000301";const val USER_A="00000000-0000-4000-8000-000000000302";const val USER_B="00000000-0000-4000-8000-000000000303";const val CAT="expense.food"}
+    companion object{const val INSTALL="00000000-0000-4000-8000-000000000301";const val USER_A="2530101";const val USER_B="2530102";const val CAT="expense.food"}
 }

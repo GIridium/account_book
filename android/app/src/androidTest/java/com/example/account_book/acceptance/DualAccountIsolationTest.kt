@@ -146,8 +146,8 @@ class DualAccountIsolationTest {
     private companion object {
         const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000520"
-        const val USER_A = "00000000-0000-4000-8000-000000000526"
-        const val USER_B = "00000000-0000-4000-8000-000000000527"
+        const val USER_A = "2552601"
+        const val USER_B = "2552602"
         const val PERSONAL = "personal"
         const val CATEGORY = "expense.food"
     }

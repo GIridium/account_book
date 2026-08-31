@@ -195,8 +195,8 @@ class AuthCoordinatorTest {
 
     private companion object {
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000250"
-        const val USER_A = "00000000-0000-4000-8000-000000000251"
-        const val USER_B = "00000000-0000-4000-8000-000000000252"
+        const val USER_A = "2525101"
+        const val USER_B = "2525102"
         const val SESSION_A = "00000000-0000-4000-8000-000000000253"
         const val SESSION_B = "00000000-0000-4000-8000-000000000254"
         const val ACCESS_A = "task15-access-a-marker"

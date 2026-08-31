@@ -26,10 +26,70 @@ import com.example.account_book.ui.auth.AuthUiStateMachine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+
+internal class AndroidBuildEnvironment(
+    val fingerprint: String,
+    val model: String,
+    val manufacturer: String,
+    val brand: String,
+    val device: String,
+    val product: String,
+    val hardware: String,
+) {
+    override fun toString(): String = "AndroidBuildEnvironment(redacted)"
+
+    companion object {
+        fun current(): AndroidBuildEnvironment = AndroidBuildEnvironment(
+            fingerprint = Build.FINGERPRINT,
+            model = Build.MODEL,
+            manufacturer = Build.MANUFACTURER,
+            brand = Build.BRAND,
+            device = Build.DEVICE,
+            product = Build.PRODUCT,
+            hardware = Build.HARDWARE,
+        )
+    }
+}
+
+internal object DebugBackendOriginSelector {
+    fun select(
+        isDebuggable: Boolean,
+        environment: AndroidBuildEnvironment = AndroidBuildEnvironment.current(),
+    ): String {
+        check(isDebuggable) { "APPROVED_HTTPS_ORIGIN_REQUIRED" }
+        return if (isStandardEmulator(environment)) EMULATOR_ORIGIN else PHYSICAL_LOOPBACK_ORIGIN
+    }
+
+    private fun isStandardEmulator(environment: AndroidBuildEnvironment): Boolean {
+        val fingerprint = environment.fingerprint.lowercase()
+        val model = environment.model.lowercase()
+        val manufacturer = environment.manufacturer.lowercase()
+        val brand = environment.brand.lowercase()
+        val device = environment.device.lowercase()
+        val product = environment.product.lowercase()
+        val hardware = environment.hardware.lowercase()
+        return fingerprint.startsWith("generic") ||
+            fingerprint.startsWith("unknown") ||
+            model.contains("google_sdk") ||
+            model.contains("emulator") ||
+            model.contains("android sdk built for") ||
+            manufacturer.contains("genymotion") ||
+            hardware == "goldfish" ||
+            hardware == "ranchu" ||
+            product.contains("sdk_gphone") ||
+            product.contains("emulator") ||
+            product.contains("simulator") ||
+            (brand.startsWith("generic") && device.startsWith("generic"))
+    }
+
+    private const val EMULATOR_ORIGIN = "http://10.0.2.2:8080/"
+    private const val PHYSICAL_LOOPBACK_ORIGIN = "http://127.0.0.1:8080/"
+}
 
 internal class AppContainer(
     context: Context,
@@ -38,33 +98,46 @@ internal class AppContainer(
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
+    private val authenticationRuntimeStarted = AtomicBoolean(false)
     private val connectivityObserver = AndroidConnectivityObserver(applicationContext)
     private val connectivityManager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private var networkCallbackRegistered = false
     @Volatile private var activeRuntime: PersonalBookRuntime? = null
     private val tokenCoordinator = TokenCoordinator()
-    private val credentialStore = CredentialStore.create(applicationContext)
-    private val databaseManager = UserDatabaseManager.create(applicationContext)
+    private val credentialStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CredentialStore.create(applicationContext)
+    }
+    private val databaseManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        UserDatabaseManager.create(applicationContext)
+    }
     private val isDebuggable = applicationContext.applicationInfo.flags and
         ApplicationInfo.FLAG_DEBUGGABLE != 0
-    private val clientFactory = ApiClientFactory(
-        isDebuggable = isDebuggable,
-        releaseHttpsOrigins = emptySet(),
-        tokenCoordinator = tokenCoordinator,
-        credentialStore = credentialStore,
-        refreshScope = refreshScope,
-    )
-    private var controlledClients: ControlledApiClients? = null
-    private val authCoordinator = AuthCoordinator(tokenCoordinator, databaseManager)
-    private val refreshRecovery = SessionRefreshRecovery { credential, preserve, publish ->
-        clients().sessionRefreshRecovery.recover(credential, preserve, publish)
+    private val clientFactory by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ApiClientFactory(
+            isDebuggable = isDebuggable,
+            releaseHttpsOrigins = emptySet(),
+            tokenCoordinator = tokenCoordinator,
+            credentialStore = credentialStore,
+            refreshScope = refreshScope,
+        )
     }
-    private val bootstrapCoordinator = BootstrapCoordinator(
-        credentialStore = credentialStore,
-        connectivityObserver = connectivityObserver,
-        refreshRecovery = refreshRecovery,
-        authCoordinator = authCoordinator,
-    )
+    private var controlledClients: ControlledApiClients? = null
+    private val authCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AuthCoordinator(tokenCoordinator, databaseManager)
+    }
+    private val refreshRecovery by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SessionRefreshRecovery { credential, preserve, publish ->
+            clients().sessionRefreshRecovery.recover(credential, preserve, publish)
+        }
+    }
+    private val bootstrapCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        BootstrapCoordinator(
+            credentialStore = credentialStore,
+            connectivityObserver = connectivityObserver,
+            refreshRecovery = refreshRecovery,
+            authCoordinator = authCoordinator,
+        )
+    }
     private val logoutCoordinator by lazy {
         LogoutCoordinator(
             protectedAuthApi = clients().protectedAuthApi,
@@ -78,8 +151,12 @@ internal class AppContainer(
             },
         )
     }
+    private val authUiDependenciesPreparation by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        applicationScope.async(Dispatchers.IO) { createAuthUiDependencies() }
+    }
 
-    val authState: StateFlow<AuthState> = authCoordinator.state
+    val authState: StateFlow<AuthState>
+        get() = authCoordinator.state
 
     suspend fun personalBookRuntime(): PersonalBookRuntime = authCoordinator.withAuthenticatedComponent { component ->
         val expected = tokenCoordinator.authorizationSnapshot()?.canonicalUserId
@@ -105,7 +182,10 @@ internal class AppContainer(
         }
     }
 
-    fun authUiDependencies(): AuthUiDependencies {
+    suspend fun authUiDependencies(): AuthUiDependencies = authUiDependenciesPreparation.await()
+
+    private fun createAuthUiDependencies(): AuthUiDependencies {
+        val deviceId = DeviceIdentityStore.create(applicationContext).getOrCreate()
         val apiClients = clients()
         return AuthUiDependencies(
             publicAuthApi = apiClients.publicAuthApi,
@@ -141,7 +221,7 @@ internal class AppContainer(
                 override fun toString(): String = "AuthUiStateMachine(redacted)"
             },
             logoutCoordinator = logoutCoordinator,
-            deviceId = DeviceIdentityStore.create(applicationContext).getOrCreate(),
+            deviceId = deviceId,
             deviceName = Build.MODEL.take(MAX_DEVICE_NAME_LENGTH),
         )
     }
@@ -149,6 +229,13 @@ internal class AppContainer(
     fun start() {
         if (started.compareAndSet(false, true)) {
             registerNetworkCallback()
+            applicationScope.launch { runCatching { authUiDependenciesPreparation.await() } }
+        }
+    }
+
+    fun onAuthUiReady() {
+        check(started.get()) { "APP_CONTAINER_NOT_STARTED" }
+        if (authenticationRuntimeStarted.compareAndSet(false, true)) {
             applicationScope.launch { bootstrapCoordinator.bootstrap() }
         }
     }
@@ -175,11 +262,7 @@ internal class AppContainer(
     @Synchronized
     private fun clients(): ControlledApiClients {
         controlledClients?.let { return it }
-        val baseOrigin = if (isDebuggable) {
-            DEBUG_EMULATOR_ORIGIN
-        } else {
-            throw IllegalStateException("APPROVED_HTTPS_ORIGIN_REQUIRED")
-        }
+        val baseOrigin = DebugBackendOriginSelector.select(isDebuggable)
         return clientFactory.create(baseOrigin).also { controlledClients = it }
     }
 
@@ -208,7 +291,6 @@ internal class AppContainer(
     }
 
     private companion object {
-        const val DEBUG_EMULATOR_ORIGIN = "http://10.0.2.2:8080/"
         const val MAX_DEVICE_NAME_LENGTH = 64
     }
 }

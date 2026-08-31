@@ -29,6 +29,7 @@ internal class PushEngine(
     private val dispatcher: OutboxDispatcher,
     private val conflicts: ConflictRepository,
     private val authenticatedUserId: () -> String?,
+    private val currentAuthentication: (() -> PullAuthenticationState?)? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun pushAvailable(): PushBatchResult {
@@ -65,10 +66,19 @@ internal class PushEngine(
     private suspend fun pushOne(operation: SyncOperationEntity): PushAttemptResult {
         val identity = requireCurrentIdentity()
         val handle = component.databaseHandle()
+        val deleteIdentity = if (operation.operationType == SyncOperationType.DELETE) {
+            val authentication = requireNotNull(currentAuthentication?.invoke()) {
+                "AUTHENTICATED_IDENTITY_UNAVAILABLE"
+            }
+            check(authentication.canonicalUserId == identity) { "AUTHENTICATED_IDENTITY_MISMATCH" }
+            FrozenDeleteRequestIdentity(authentication, component, handle, operation)
+        } else {
+            null
+        }
         val outcome = try {
             when (operation.entityType) {
-                SyncEntityType.TRANSACTION -> pushTransaction(operation, handle.database())
-                SyncEntityType.BUDGET -> pushBudget(operation)
+                SyncEntityType.TRANSACTION -> pushTransaction(operation, handle.database(), deleteIdentity)
+                SyncEntityType.BUDGET -> pushBudget(operation, deleteIdentity)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -82,8 +92,15 @@ internal class PushEngine(
                 commitSuccess(operation, outcome.body)
                 PushAttemptResult.Completed
             }
+            is HttpOutcome.DeleteSucceeded -> {
+                if (completeDeleteResponse(operation, outcome.evidence, requireNotFoundProof = false)) {
+                    PushAttemptResult.Completed
+                } else {
+                    PushAttemptResult.PermanentFailure("DELETE_EVIDENCE_REJECTED")
+                }
+            }
             is HttpOutcome.DeleteNotFound -> {
-                if (completeDeleteNotFound(operation, outcome.evidence)) {
+                if (completeDeleteResponse(operation, outcome.evidence, requireNotFoundProof = true)) {
                     PushAttemptResult.Completed
                 } else {
                     PushAttemptResult.PermanentFailure("DELETE_EVIDENCE_REJECTED")
@@ -98,6 +115,7 @@ internal class PushEngine(
     private suspend fun pushTransaction(
         operation: SyncOperationEntity,
         database: com.example.account_book.data.user.UserDatabase,
+        deleteIdentity: FrozenDeleteRequestIdentity?,
     ): HttpOutcome {
         val localId = canonicalUuid(operation.entityLocalId, "INVALID_TRANSACTION_ID")
         val entity = database.transactions().findByLocalId(localId)
@@ -157,7 +175,10 @@ internal class PushEngine(
                 DeleteTarget.parseTransaction(operation.normalizedTargetState, operation, remoteId)
                 callDelete(
                     operation = operation,
-                    remoteId = remoteId,
+                    evidence = DirectTransactionDeleteResponseEvidence(
+                        requestIdentity = requireNotNull(deleteIdentity),
+                        remoteId = remoteId,
+                    ),
                     request = {
                         businessApi.deleteTransaction(
                             remoteId,
@@ -171,7 +192,10 @@ internal class PushEngine(
         }
     }
 
-    private suspend fun pushBudget(operation: SyncOperationEntity): HttpOutcome {
+    private suspend fun pushBudget(
+        operation: SyncOperationEntity,
+        deleteIdentity: FrozenDeleteRequestIdentity?,
+    ): HttpOutcome {
         check(operation.bookKey == UserDatabaseSchema.PERSONAL_BOOK_KEY) { "PERSONAL_BOOK_REQUIRED" }
         return when (operation.operationType) {
             SyncOperationType.CREATE, SyncOperationType.UPDATE -> {
@@ -197,7 +221,11 @@ internal class PushEngine(
                 DeleteTarget.parseBudget(operation.normalizedTargetState, operation, categoryCode)
                 callDelete(
                     operation = operation,
-                    remoteId = null,
+                    evidence = DirectBudgetDeleteResponseEvidence(
+                        requestIdentity = requireNotNull(deleteIdentity),
+                        bookKey = operation.bookKey,
+                        categoryCode = categoryCode,
+                    ),
                     request = {
                         businessApi.deleteBudget(
                             categoryCode,
@@ -244,25 +272,15 @@ internal class PushEngine(
 
     private suspend fun <T> callDelete(
         operation: SyncOperationEntity,
-        remoteId: Long?,
+        evidence: DirectDeleteResponseEvidence,
         request: suspend () -> Response<T>,
     ): HttpOutcome {
         val response = request()
         return when {
-            response.code() == 200 || response.code() == 204 -> HttpOutcome.Success(DeleteSuccess)
+            response.code() == 200 || response.code() == 204 -> HttpOutcome.DeleteSucceeded(evidence)
             response.code() == 404 -> {
                 response.errorBody()?.close()
-                val handle = component.databaseHandle()
-                HttpOutcome.DeleteNotFound(
-                    DirectDeleteResponseEvidence(
-                        canonicalUserId = requireCurrentIdentity(),
-                        component = component,
-                        handle = handle,
-                        operationId = operation.operationId,
-                        entityType = operation.entityType,
-                        remoteId = remoteId,
-                    ),
-                )
+                HttpOutcome.DeleteNotFound(evidence)
             }
             response.code() == 409 -> {
                 response.errorBody()?.close()
@@ -331,37 +349,76 @@ internal class PushEngine(
         }
     }
 
-    private suspend fun completeDeleteNotFound(
+    private suspend fun completeDeleteResponse(
         operation: SyncOperationEntity,
         evidence: DirectDeleteResponseEvidence,
+        requireNotFoundProof: Boolean,
     ): Boolean {
-        check(evidence.component === component && evidence.handle === component.databaseHandle()) {
-            "DELETE_EVIDENCE_SESSION_MISMATCH"
-        }
-        check(evidence.canonicalUserId == requireCurrentIdentity()) { "DELETE_EVIDENCE_USER_MISMATCH" }
-        check(evidence.operationId == operation.operationId && evidence.entityType == operation.entityType) {
-            "DELETE_EVIDENCE_REQUEST_MISMATCH"
-        }
         return try {
             dispatcher.completeFrozen(operation) { database, current ->
+                val currentState = currentAuthentication?.invoke() ?: throw RejectedDeleteEvidence
+                val currentHandle = try {
+                    component.databaseHandle()
+                } catch (_: Exception) {
+                    throw RejectedDeleteEvidence
+                }
                 rejectDeleteUnless(
-                    current.operationType == SyncOperationType.DELETE && current.deleteWasConfirmedSynced,
+                    evidence.requestIdentity.matches(currentState, component, currentHandle, current),
                 )
-                when (current.entityType) {
-                    SyncEntityType.TRANSACTION -> {
-                        val remoteId = evidence.remoteId ?: throw RejectedDeleteEvidence
-                        rejectDeleteUnless(current.knownRemoteId == remoteId && current.deleteRemoteIdEvidence == remoteId)
+                when (evidence) {
+                    is DirectTransactionDeleteResponseEvidence -> {
+                        rejectDeleteUnless(current.entityType == SyncEntityType.TRANSACTION)
+                        if (requireNotFoundProof) {
+                            rejectDeleteUnless(
+                                current.deleteWasConfirmedSynced &&
+                                    current.knownRemoteId == evidence.remoteId &&
+                                    current.deleteRemoteIdEvidence == evidence.remoteId,
+                            )
+                        }
                         val localId = canonicalUuid(current.entityLocalId, "INVALID_TRANSACTION_ID")
                         val entity = database.transactions().findByLocalId(localId) ?: throw RejectedDeleteEvidence
                         rejectDeleteUnless(
-                            entity.remoteId == remoteId && entity.serverVersion > 0L &&
-                                entity.syncState == UserSyncState.PENDING_DELETE,
+                            entity.remoteId == evidence.remoteId && entity.syncState == UserSyncState.PENDING_DELETE &&
+                                (!requireNotFoundProof || entity.serverVersion > 0L),
                         )
                         check(database.transactions().deleteByLocalId(localId) == 1) {
                             "TRANSACTION_DELETE_COMPLETION_FAILED"
                         }
                     }
-                    SyncEntityType.BUDGET -> throw RejectedDeleteEvidence
+                    is DirectBudgetDeleteResponseEvidence -> {
+                        rejectDeleteUnless(
+                            current.entityType == SyncEntityType.BUDGET &&
+                                current.operationType == SyncOperationType.DELETE &&
+                                current.bookKey == evidence.bookKey &&
+                                current.bookKey == UserDatabaseSchema.PERSONAL_BOOK_KEY &&
+                                current.categoryCode == evidence.categoryCode &&
+                                current.entityLocalId == "${evidence.bookKey}|${evidence.categoryCode}" &&
+                                current.knownRemoteId == null &&
+                                current.deleteRemoteIdEvidence == null,
+                        )
+                        val targetMatches = runCatching {
+                            DeleteTarget.parseBudget(
+                                current.normalizedTargetState,
+                                current,
+                                evidence.categoryCode,
+                            )
+                            true
+                        }.getOrDefault(false)
+                        rejectDeleteUnless(targetMatches)
+                        val entity = database.budgets().find(evidence.bookKey, evidence.categoryCode)
+                            ?: throw RejectedDeleteEvidence
+                        rejectDeleteUnless(entity.syncState == UserSyncState.PENDING_DELETE)
+                        if (requireNotFoundProof) {
+                            rejectDeleteUnless(
+                                current.deleteWasConfirmedSynced &&
+                                    current.expectedVersion > 0L &&
+                                    current.expectedVersion == entity.serverVersion,
+                            )
+                        }
+                        check(database.budgets().delete(evidence.bookKey, evidence.categoryCode) == 1) {
+                            "BUDGET_DELETE_COMPLETION_FAILED"
+                        }
+                    }
                 }
             }
             true
@@ -435,6 +492,9 @@ internal class PushEngine(
 
     private sealed interface HttpOutcome {
         class Success(val body: Any) : HttpOutcome { override fun toString() = "HttpOutcome.Success(redacted)" }
+        class DeleteSucceeded(val evidence: DirectDeleteResponseEvidence) : HttpOutcome {
+            override fun toString() = "HttpOutcome.DeleteSucceeded(redacted)"
+        }
         class DeleteNotFound(val evidence: DirectDeleteResponseEvidence) : HttpOutcome {
             override fun toString() = "HttpOutcome.DeleteNotFound(redacted)"
         }
@@ -442,8 +502,6 @@ internal class PushEngine(
         class Retryable(val safeCategory: String) : HttpOutcome { override fun toString() = "HttpOutcome.Retryable(redacted)" }
         class Permanent(val safeCategory: String) : HttpOutcome { override fun toString() = "HttpOutcome.Permanent(redacted)" }
     }
-
-    private data object DeleteSuccess
 
     private class ValidatedTransaction(val remoteId: Long, val version: Long, val createdAt: Long) {
         override fun toString() = "ValidatedTransaction(redacted)"
@@ -453,17 +511,6 @@ internal class PushEngine(
         override fun toString() = "ValidatedBudget(redacted)"
     }
 
-}
-
-internal class DirectDeleteResponseEvidence internal constructor(
-    internal val canonicalUserId: String,
-    internal val component: UserSessionComponent,
-    internal val handle: com.example.account_book.data.user.UserDatabaseHandle,
-    internal val operationId: UUID,
-    internal val entityType: SyncEntityType,
-    internal val remoteId: Long?,
-) {
-    override fun toString(): String = "DirectDeleteResponseEvidence(redacted)"
 }
 
 private class TransactionTarget(
@@ -507,7 +554,7 @@ private class BudgetTarget(val bookKey: String, val categoryCode: String, val li
     }
 }
 
-private object DeleteTarget {
+internal object DeleteTarget {
     fun parseTransaction(value: String, operation: SyncOperationEntity, remoteId: Long) {
         val fields = FrozenFields.parse(
             value,

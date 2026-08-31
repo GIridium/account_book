@@ -15,5 +15,5 @@ class CategoryCatalogPublisherInstrumentedTest{
  @Test fun switchedUserRevokesOldCatalogAccess()=runBlocking{val db=open(USER_B);CategoryCatalogPublisher().publish(db,listOf(cat("expense.food")),1);val component=components.last();component.blockNewReferencesAndStopScope();component.clearReferences();Assert.assertThrows(Exception::class.java){component.databaseHandle()};Unit}
  private suspend fun open(user:String):UserDatabase{val r=rt?:UserDatabaseManager.createForInstrumentation(context,INSTALL).also{rt=it};users+=user;val h=r.manager.open(user);components+=UserSessionComponent(user,h,CoroutineScope(SupervisorJob()+Dispatchers.Default));return h.database()}
  private fun cat(code:String)=Category(code,code,CategoryType.EXPENSE,null,true)
- companion object{const val INSTALL="00000000-0000-4000-8000-000000000311";const val USER_A="00000000-0000-4000-8000-000000000312";const val USER_B="00000000-0000-4000-8000-000000000313"}
+ companion object{const val INSTALL="00000000-0000-4000-8000-000000000311";const val USER_A="2531101";const val USER_B="2531102"}
 }

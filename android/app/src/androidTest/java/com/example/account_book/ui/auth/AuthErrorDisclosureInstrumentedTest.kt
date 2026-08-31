@@ -120,7 +120,7 @@ class AuthErrorDisclosureInstrumentedTest {
         const val TEST_IDENTIFIER = "enumeration-target@example.invalid"
         const val TEST_EMAIL = "task16-verified@example.invalid"
         const val TEST_PASSWORD = "task16-password-marker"
-        const val USER_ID = "00000000-0000-4000-8000-000000000282"
+        const val USER_ID = "2561601"
         const val SESSION_ID = "00000000-0000-4000-8000-000000000283"
     }
 }

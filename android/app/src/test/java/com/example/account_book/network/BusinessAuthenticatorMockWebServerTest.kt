@@ -430,8 +430,8 @@ class BusinessAuthenticatorMockWebServerTest {
         const val LOOPBACK_PORT = 8080
         const val BASE_ORIGIN = "http://127.0.0.1:8080/"
         const val AUTHORIZATION = "Authorization"
-        const val USER_A = "00000000-0000-4000-8000-000000000161"
-        const val USER_B = "00000000-0000-4000-8000-000000000162"
+        const val USER_A = "2516001"
+        const val USER_B = "2516002"
         const val SESSION_A = "00000000-0000-4000-8000-000000000163"
         const val SESSION_A_NEW = "00000000-0000-4000-8000-000000000164"
         const val SESSION_B = "00000000-0000-4000-8000-000000000165"

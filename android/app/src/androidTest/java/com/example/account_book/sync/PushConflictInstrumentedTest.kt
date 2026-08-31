@@ -107,7 +107,7 @@ class PushConflictInstrumentedTest {
         fixture.transactions.create(draft("9.99"))
         val api = FakeBusinessApi().apply { createFailuresRemaining = 1 }
         var now = 0L
-        val engine = engine(fixture, api) { now }
+        val engine = engine(fixture, api, clock = { now })
 
         val first = engine.pushAvailable()
         val afterLoss = fixture.database.syncOperations().findAllBySequence().single()
@@ -120,6 +120,146 @@ class PushConflictInstrumentedTest {
         assertEquals(2, api.createMutations.size)
         assertEquals(api.createMutations.first(), api.createMutations.last())
         assertEquals(emptyList<Any>(), fixture.database.syncOperations().findAllBySequence())
+    }
+
+    @Test
+    fun budgetDeleteResponseLossRetriesTheFrozenMutationAnd404Completes() = runBlocking {
+        val fixture = fixture(USER_L, ids(180, 181, 182, 183, 184, 185))
+        fixture.budgets.create(BudgetDraft(categoryCode = CATEGORY, limitCents = 50_000L))
+        val api = FakeBusinessApi()
+        var now = 0L
+        val engine = engine(fixture, api, clock = { now })
+        assertEquals(1, engine.pushAvailable().completed)
+        fixture.budgets.delete(CATEGORY, 1L)
+        api.budgetDeleteResponseLossesRemaining = 1
+
+        val first = engine.pushAvailable()
+        val frozen = fixture.database.syncOperations().findAllBySequence().single()
+        assertEquals(1, first.retryableFailures)
+        assertTrue(api.budgetDeletedOnServer)
+        assertEquals(SyncOperationStatus.RETRYABLE_FAILURE, frozen.status)
+
+        now = requireNotNull(frozen.nextAttemptAt)
+        val second = engine.pushAvailable()
+
+        assertEquals(1, second.completed)
+        assertEquals(2, api.budgetDeleteMutations.size)
+        assertEquals(api.budgetDeleteMutations.first(), api.budgetDeleteMutations.last())
+        assertEquals(listOf(CATEGORY, CATEGORY), api.budgetDeleteCategories)
+        assertNull(fixture.database.budgets().find(PERSONAL, CATEGORY))
+        assertEquals(emptyList<Any>(), fixture.database.syncOperations().findAllBySequence())
+    }
+
+    @Test
+    fun budgetDelete404RejectsUnconfirmedOrMismatchedFrozenTargets() = runBlocking {
+        val unconfirmed = syncedBudgetPendingDelete(USER_M, ids(190, 191, 192, 193, 194, 195))
+        val unconfirmedOperation = unconfirmed.database.syncOperations().findAllBySequence().single()
+        unconfirmed.database.syncOperations().update(
+            unconfirmedOperation.copy(
+                normalizedTargetState = unconfirmedOperation.normalizedTargetState.replace(
+                    "|confirmedSynced=4:true",
+                    "|confirmedSynced=5:false",
+                ),
+                deleteWasConfirmedSynced = false,
+            ),
+        )
+        val unconfirmedResult = engine(
+            unconfirmed,
+            FakeBusinessApi().apply { budgetDeleteCode = 404 },
+        ).pushAvailable()
+        assertEquals(1, unconfirmedResult.permanentFailures)
+        assertNotNull(unconfirmed.database.budgets().find(PERSONAL, CATEGORY))
+        assertNotNull(unconfirmed.database.syncOperations().findByOperationId(unconfirmedOperation.operationId))
+
+        val mismatched = syncedBudgetPendingDelete(USER_N, ids(200, 201, 202, 203, 204, 205))
+        mismatched.database.categories().insert(
+            CategoryEntity(SECOND_CATEGORY, "Transport", CategoryType.EXPENSE, null, true, 1L),
+        )
+        val mismatchedOperation = mismatched.database.syncOperations().findAllBySequence().single()
+        mismatched.database.syncOperations().update(
+            mismatchedOperation.copy(
+                categoryCode = SECOND_CATEGORY,
+                normalizedTargetState = NormalizedBudgetTarget.delete(PERSONAL, SECOND_CATEGORY, true),
+            ),
+        )
+        val mismatchedResult = engine(
+            mismatched,
+            FakeBusinessApi().apply { budgetDeleteCode = 404 },
+        ).pushAvailable()
+        assertEquals(1, mismatchedResult.permanentFailures)
+        assertNotNull(mismatched.database.budgets().find(PERSONAL, CATEGORY))
+        assertNotNull(mismatched.database.syncOperations().findByOperationId(mismatchedOperation.operationId))
+    }
+
+    @Test
+    fun sameUserGenerationChangeRejectsLateBudgetDelete200204And404() = runBlocking {
+        listOf(200, 204, 404).forEachIndexed { index, status ->
+            val fixture = syncedBudgetPendingDelete(
+                listOf(USER_O, USER_P, USER_Q)[index],
+                ids(220 + index * 10, 221 + index * 10, 222 + index * 10, 223 + index * 10, 224 + index * 10, 225 + index * 10),
+            )
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val api = FakeBusinessApi().apply {
+                budgetDeleteCode = status
+                budgetDeleteBarrier = suspend {
+                    entered.complete(Unit)
+                    release.await()
+                }
+            }
+            val pending = async { runCatching { engine(fixture, api).pushAvailable() } }
+            entered.await()
+            fixture.authentication = PullAuthenticationState(fixture.userId, 2L)
+            release.complete(Unit)
+
+            val rejected = pending.await()
+            assertTrue(rejected.isSuccess)
+            assertEquals(1, rejected.getOrThrow().permanentFailures)
+            assertNotNull(fixture.database.budgets().find(PERSONAL, CATEGORY))
+            assertEquals(1, fixture.database.syncOperations().findAllBySequence().size)
+        }
+    }
+
+    @Test
+    fun missingGenerationAndUserSwitchKeepBudgetTombstoneAndOutbox() = runBlocking {
+        val missing = syncedBudgetPendingDelete(USER_R, ids(260, 261, 262, 263, 264, 265))
+        val unavailable = engine(
+            missing,
+            FakeBusinessApi().apply { budgetDeleteCode = 204 },
+            currentAuthentication = { null },
+        )
+        assertTrue(runCatching { unavailable.pushAvailable() }.isFailure)
+        assertNotNull(missing.database.budgets().find(PERSONAL, CATEGORY))
+        assertEquals(1, missing.database.syncOperations().findAllBySequence().size)
+
+        val switched = syncedBudgetPendingDelete(USER_S, ids(280, 281, 282, 283, 284, 285))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val api = FakeBusinessApi().apply {
+            budgetDeleteCode = 404
+            budgetDeleteBarrier = suspend {
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        val pending = async { runCatching { engine(switched, api).pushAvailable() } }
+        entered.await()
+        switched.authentication = PullAuthenticationState(USER_T, 2L)
+        release.complete(Unit)
+
+        assertTrue(pending.await().isFailure)
+        assertNotNull(switched.database.budgets().find(PERSONAL, CATEGORY))
+        assertEquals(1, switched.database.syncOperations().findAllBySequence().size)
+
+        val revoked = syncedBudgetPendingDelete(USER_U, ids(300, 301, 302, 303, 304, 305))
+        revoked.component.blockNewReferencesAndStopScope()
+        assertTrue(
+            runCatching {
+                engine(revoked, FakeBusinessApi().apply { budgetDeleteCode = 204 }).pushAvailable()
+            }.isFailure,
+        )
+        assertNotNull(revoked.database.budgets().find(PERSONAL, CATEGORY))
+        assertEquals(1, revoked.database.syncOperations().findAllBySequence().size)
     }
 
     @Test
@@ -332,16 +472,30 @@ class PushConflictInstrumentedTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     ).also(components::add)
 
-    private fun engine(fixture: Fixture, api: BusinessApi, clock: () -> Long = { 1_000L }) : PushEngine {
+    private fun engine(
+        fixture: Fixture,
+        api: BusinessApi,
+        clock: () -> Long = { 1_000L },
+        currentAuthentication: () -> PullAuthenticationState? = { fixture.authentication },
+    ) : PushEngine {
         val dispatcher = OutboxDispatcher(fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
         return PushEngine(
             component = fixture.component,
             businessApi = api,
             dispatcher = dispatcher,
             conflicts = ConflictRepository(dispatcher, ids(900, 901, 902), clock),
-            authenticatedUserId = { fixture.userId },
+            authenticatedUserId = { currentAuthentication()?.canonicalUserId },
+            currentAuthentication = currentAuthentication,
             clock = clock,
         )
+    }
+
+    private suspend fun syncedBudgetPendingDelete(userId: String, uuidFactory: () -> UUID): Fixture {
+        val fixture = fixture(userId, uuidFactory)
+        fixture.budgets.create(BudgetDraft(categoryCode = CATEGORY, limitCents = 50_000L))
+        assertEquals(1, engine(fixture, FakeBusinessApi()).pushAvailable().completed)
+        fixture.budgets.delete(CATEGORY, 1L)
+        return fixture
     }
 
     private fun draft(amount: String) = NewTransaction(
@@ -387,7 +541,9 @@ class PushConflictInstrumentedTest {
         val budgets: BudgetRepository,
         val database: UserDatabase,
         val userId: String,
-    )
+    ) {
+        var authentication = PullAuthenticationState(userId, 1L)
+    }
 
     private class FakeBusinessApi : BusinessApi {
         var createFailuresRemaining = 0
@@ -395,11 +551,16 @@ class PushConflictInstrumentedTest {
         var conflictAmountCents: Long? = null
         var transactionDeleteCode = 204
         var budgetDeleteCode = 200
+        var budgetDeleteResponseLossesRemaining = 0
+        var budgetDeletedOnServer = false
         var updateClientTransactionId: UUID = UUID.fromString(UPDATE_CLIENT_ID)
         var createBarrier: (suspend () -> Unit)? = null
         var deleteBarrier: (suspend () -> Unit)? = null
+        var budgetDeleteBarrier: (suspend () -> Unit)? = null
         val createMutations = mutableListOf<UUID>()
         val transactionDeletes = mutableListOf<Long>()
+        val budgetDeleteMutations = mutableListOf<UUID>()
+        val budgetDeleteCategories = mutableListOf<String>()
 
         override suspend fun createTransaction(request: CreateTransactionRequestDto): Response<TransactionResponseDto> {
             createMutations += request.mutationId
@@ -442,7 +603,18 @@ class PushConflictInstrumentedTest {
             bookKey: String,
             mutationId: UUID,
             expectedVersion: Long,
-        ): Response<BudgetDeleteResponseDto> = Response.success(budgetDeleteCode, BudgetDeleteResponseDto("deleted"))
+        ): Response<BudgetDeleteResponseDto> {
+            budgetDeleteMutations += mutationId
+            budgetDeleteCategories += categoryCode
+            budgetDeleteBarrier?.invoke()
+            if (budgetDeletedOnServer || budgetDeleteCode == 404) return error(404)
+            budgetDeletedOnServer = true
+            if (budgetDeleteResponseLossesRemaining > 0) {
+                budgetDeleteResponseLossesRemaining -= 1
+                throw IOException("controlled")
+            }
+            return Response.success(budgetDeleteCode, BudgetDeleteResponseDto("deleted"))
+        }
 
         override suspend fun getTransactions(): Response<List<TransactionResponseDto>> = error(500)
         override suspend fun getTransaction(id: Long): Response<TransactionResponseDto> = error(500)
@@ -475,19 +647,30 @@ class PushConflictInstrumentedTest {
         const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         const val LEGACY_DATABASE = "account_book_db"
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000520"
-        const val USER_A = "00000000-0000-4000-8000-000000000521"
-        const val USER_B = "00000000-0000-4000-8000-000000000522"
-        const val USER_C = "00000000-0000-4000-8000-000000000523"
-        const val USER_D = "00000000-0000-4000-8000-000000000524"
-        const val USER_E = "00000000-0000-4000-8000-000000000525"
-        const val USER_F = "00000000-0000-4000-8000-000000000526"
-        const val USER_G = "00000000-0000-4000-8000-000000000527"
-        const val USER_H = "00000000-0000-4000-8000-000000000528"
-        const val USER_I = "00000000-0000-4000-8000-000000000529"
-        const val USER_J = "00000000-0000-4000-8000-000000000530"
-        const val USER_K = "00000000-0000-4000-8000-000000000531"
+        const val USER_A = "2552101"
+        const val USER_B = "2552102"
+        const val USER_C = "2552103"
+        const val USER_D = "2552104"
+        const val USER_E = "2552105"
+        const val USER_F = "2552106"
+        const val USER_G = "2552107"
+        const val USER_H = "2552108"
+        const val USER_I = "2552109"
+        const val USER_J = "2552110"
+        const val USER_K = "2552111"
+        const val USER_L = "2552112"
+        const val USER_M = "2552113"
+        const val USER_N = "2552114"
+        const val USER_O = "2552115"
+        const val USER_P = "2552116"
+        const val USER_Q = "2552117"
+        const val USER_R = "2552118"
+        const val USER_S = "2552119"
+        const val USER_T = "2552120"
+        const val USER_U = "2552121"
         const val PERSONAL = "personal"
         const val CATEGORY = "expense.food"
+        const val SECOND_CATEGORY = "expense.transport"
         const val UPDATE_CLIENT_ID = "00000000-0000-4000-8000-000000000700"
         val DATE: LocalDate = LocalDate.of(2026, 8, 27)
     }

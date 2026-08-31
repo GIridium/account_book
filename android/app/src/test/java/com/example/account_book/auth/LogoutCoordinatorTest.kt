@@ -231,8 +231,8 @@ class LogoutCoordinatorTest {
 
     private companion object {
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000002300"
-        const val USER_A = "00000000-0000-4000-8000-000000002301"
-        const val USER_B = "00000000-0000-4000-8000-000000002304"
+        const val USER_A = "25230101"
+        const val USER_B = "25230102"
         const val SESSION_A = "00000000-0000-4000-8000-000000002302"
         const val SESSION_B = "00000000-0000-4000-8000-000000002303"
         const val TOKEN_MARKER = "task23-refresh-marker"

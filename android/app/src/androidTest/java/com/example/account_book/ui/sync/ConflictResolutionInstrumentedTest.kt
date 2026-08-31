@@ -388,8 +388,8 @@ class ConflictResolutionInstrumentedTest {
         const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         const val LEGACY_DATABASE = "account_book_db"
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000951"
-        const val USER_A = "00000000-0000-4000-8000-000000000952"
-        const val USER_B = "00000000-0000-4000-8000-000000000953"
+        const val USER_A = "2595201"
+        const val USER_B = "2595202"
         const val PERSONAL = "personal"
         const val CATEGORY = "expense.food"
         val LOCAL_TRANSACTION: UUID = UUID.fromString("00000000-0000-4000-8000-000000000954")

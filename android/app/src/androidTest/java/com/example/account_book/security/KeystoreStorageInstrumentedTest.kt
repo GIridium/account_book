@@ -62,7 +62,7 @@ class KeystoreStorageInstrumentedTest {
         val files = AtomicEncryptedFileStore(testRoot, AndroidAtomicFileOperations)
         val credentials = CredentialStore(files, crypto, refreshSpec)
         val identities = DeviceIdentityStore(files, crypto, identitySpec)
-        val userId = "00000000-0000-4000-8000-000000000909"
+        val userId = "2590901"
         val refreshMarker = "task09-refresh-secret-marker"
         val keyMarker = "task09-database-key-marker".toByteArray()
         val emailMarker = "task09-pending-email-marker@example.invalid"

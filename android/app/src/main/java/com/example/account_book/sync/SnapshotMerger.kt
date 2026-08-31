@@ -3,10 +3,12 @@ package com.example.account_book.sync
 import androidx.room.withTransaction
 import com.example.account_book.data.user.ConflictResolutionStatus
 import com.example.account_book.data.user.ConflictType
+import com.example.account_book.data.user.SyncAttemptState
 import com.example.account_book.data.user.SyncEntityType
 import com.example.account_book.data.user.SyncOperationStatus
 import com.example.account_book.data.user.SyncOperationType
 import com.example.account_book.data.user.UserDatabase
+import com.example.account_book.data.user.UserDatabaseSchema
 import com.example.account_book.data.user.UserSyncState
 import com.example.account_book.data.user.entity.BudgetEntity
 import com.example.account_book.data.user.entity.ConflictEntity
@@ -66,6 +68,8 @@ internal class SnapshotMerger(
         database: UserDatabase,
         envelope: TransactionSnapshotEnvelope,
     ): MergeSummary {
+        val evidence = envelope.evidence as? CompleteTransactionSnapshotEvidence
+            ?: throw IllegalStateException("SNAPSHOT_EVIDENCE_TYPE_MISMATCH")
         val bookKey = envelope.prepared.request.bookKey
         val locals = database.transactions().findByBook(bookKey)
         check(locals.mapNotNull { it.remoteId }.distinct().size == locals.mapNotNull { it.remoteId }.size) {
@@ -155,11 +159,12 @@ internal class SnapshotMerger(
                         operation.deleteWasConfirmedSynced &&
                         operation.deleteRemoteIdEvidence == remoteId &&
                         operation.knownRemoteId == remoteId &&
-                        envelope.evidence.provesTransactionMissing(remoteId)
+                        evidence.provesMissing(remoteId)
                     ) {
                         check(database.syncOperations().deleteByOperationId(operation.operationId) == 1) {
                             "SNAPSHOT_DELETE_OUTBOX_FAILED"
                         }
+                        observer.afterWrite()
                         check(database.transactions().deleteByLocalId(local.localId) == 1) {
                             "SNAPSHOT_DELETE_ENTITY_FAILED"
                         }
@@ -182,6 +187,8 @@ internal class SnapshotMerger(
         database: UserDatabase,
         envelope: BudgetSnapshotEnvelope,
     ): MergeSummary {
+        val evidence = envelope.evidence as? CompleteBudgetSnapshotEvidence
+            ?: throw IllegalStateException("SNAPSHOT_EVIDENCE_TYPE_MISMATCH")
         val bookKey = envelope.prepared.request.bookKey
         val locals = database.budgets().findByBook(bookKey)
         val byCategory = locals.associateBy { it.categoryCode }
@@ -245,9 +252,51 @@ internal class SnapshotMerger(
                     persistConflict(database, local, operation, ConflictType.REMOTE_DELETED, null)
                     conflicts += 1
                 }
+                UserSyncState.PENDING_DELETE -> {
+                    val entityLocalId = "$bookKey|${local.categoryCode}"
+                    val operation = database.syncOperations().findForEntity(
+                        SyncEntityType.BUDGET,
+                        entityLocalId,
+                        bookKey,
+                    ).singleOrNull()
+                    val targetMatches = operation != null && runCatching {
+                        DeleteTarget.parseBudget(
+                            operation.normalizedTargetState,
+                            operation,
+                            local.categoryCode,
+                        )
+                        true
+                    }.getOrDefault(false)
+                    if (
+                        operation?.operationType == SyncOperationType.DELETE &&
+                        operation.entityType == SyncEntityType.BUDGET &&
+                        operation.entityLocalId == entityLocalId &&
+                        operation.bookKey == UserDatabaseSchema.PERSONAL_BOOK_KEY &&
+                        operation.categoryCode == local.categoryCode &&
+                        operation.knownRemoteId == null &&
+                        operation.deleteRemoteIdEvidence == null &&
+                        operation.deleteWasConfirmedSynced &&
+                        operation.expectedVersion > 0L &&
+                        operation.expectedVersion == local.serverVersion &&
+                        operation.attemptState == SyncAttemptState.MAY_HAVE_BEEN_SENT &&
+                        targetMatches &&
+                        evidence.provesMissing(bookKey, local.categoryCode)
+                    ) {
+                        check(database.syncOperations().deleteByOperationId(operation.operationId) == 1) {
+                            "SNAPSHOT_BUDGET_DELETE_OUTBOX_FAILED"
+                        }
+                        observer.afterWrite()
+                        check(database.budgets().delete(bookKey, local.categoryCode) == 1) {
+                            "SNAPSHOT_BUDGET_DELETE_ENTITY_FAILED"
+                        }
+                        observer.afterWrite()
+                        deleted += 1
+                    } else {
+                        preserved += 1
+                    }
+                }
                 UserSyncState.LOCAL_ONLY,
                 UserSyncState.PENDING_CREATE,
-                UserSyncState.PENDING_DELETE,
                 UserSyncState.CONFLICT,
                 -> preserved += 1
             }

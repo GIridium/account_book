@@ -1,5 +1,6 @@
 package com.example.account_book.security
 
+import com.example.account_book.auth.requireCanonicalUserId
 import com.example.account_book.data.user.UserDatabaseLocation
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -78,7 +79,7 @@ internal object DatabaseKeyRecordCodec {
     private const val VERSION = 1
     private const val PURPOSE_DATABASE_KEY = 2
     private const val HEADER_BYTES = 12
-    private const val USER_ID_BYTES = 36
+    private const val MAX_USER_ID_BYTES = 19
     private const val OWNER_KEY_BYTES = 64
     private const val DATABASE_KEY_BYTES = 32
     private val OWNER_PATTERN = Regex("[0-9a-f]{64}")
@@ -86,11 +87,12 @@ internal object DatabaseKeyRecordCodec {
     fun encode(location: UserDatabaseLocation, databaseKey: ByteArray): ByteArray {
         val userBytes = location.canonicalUserId.toByteArray(Charsets.US_ASCII)
         val ownerBytes = location.ownerKey.toByteArray(Charsets.US_ASCII)
-        if (userBytes.size != USER_ID_BYTES || ownerBytes.size != OWNER_KEY_BYTES ||
+        if (userBytes.size !in 1..MAX_USER_ID_BYTES || ownerBytes.size != OWNER_KEY_BYTES ||
             !OWNER_PATTERN.matches(location.ownerKey) || databaseKey.size != DATABASE_KEY_BYTES
         ) {
             invalid()
         }
+        requireValidUserId(location.canonicalUserId)
         return ByteBuffer.allocate(HEADER_BYTES + userBytes.size + ownerBytes.size + databaseKey.size)
             .order(ByteOrder.BIG_ENDIAN)
             .put(MAGIC)
@@ -106,8 +108,9 @@ internal object DatabaseKeyRecordCodec {
     }
 
     fun decode(bytes: ByteArray): DatabaseKeyRecord {
-        val expectedBytes = HEADER_BYTES + USER_ID_BYTES + OWNER_KEY_BYTES + DATABASE_KEY_BYTES
-        if (bytes.size != expectedBytes) invalid()
+        val minimumBytes = HEADER_BYTES + 1 + OWNER_KEY_BYTES + DATABASE_KEY_BYTES
+        val maximumBytes = HEADER_BYTES + MAX_USER_ID_BYTES + OWNER_KEY_BYTES + DATABASE_KEY_BYTES
+        if (bytes.size !in minimumBytes..maximumBytes) invalid()
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         val magic = ByteArray(MAGIC.size).also(buffer::get)
         val version = buffer.get().toInt() and 0xff
@@ -117,7 +120,7 @@ internal object DatabaseKeyRecordCodec {
         val keyLength = buffer.short.toInt() and 0xffff
         if (!magic.contentEquals(MAGIC) || version != VERSION) invalid()
         if (purpose != PURPOSE_DATABASE_KEY) throw SecurityStorageException(SecurityStorageError.PURPOSE_MISMATCH)
-        if (userLength != USER_ID_BYTES || ownerLength != OWNER_KEY_BYTES || keyLength != DATABASE_KEY_BYTES) invalid()
+        if (userLength !in 1..MAX_USER_ID_BYTES || ownerLength != OWNER_KEY_BYTES || keyLength != DATABASE_KEY_BYTES) invalid()
         if (buffer.remaining() != userLength + ownerLength + keyLength) invalid()
         val userId = ByteArray(userLength).also(buffer::get).toString(Charsets.US_ASCII)
         val ownerKey = ByteArray(ownerLength).also(buffer::get).toString(Charsets.US_ASCII)
@@ -126,7 +129,21 @@ internal object DatabaseKeyRecordCodec {
             databaseKey.fill(0)
             invalid()
         }
+        try {
+            requireValidUserId(userId)
+        } catch (failure: SecurityStorageException) {
+            databaseKey.fill(0)
+            throw failure
+        }
         return DatabaseKeyRecord(userId, ownerKey, databaseKey)
+    }
+
+    private fun requireValidUserId(userId: String) {
+        try {
+            requireCanonicalUserId(userId)
+        } catch (_: Throwable) {
+            invalid()
+        }
     }
 
     private fun invalid(): Nothing = throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)

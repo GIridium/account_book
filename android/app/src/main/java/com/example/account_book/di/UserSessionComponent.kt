@@ -98,6 +98,7 @@ internal class UserSessionComponent(
                 dispatcher = dispatcher,
                 conflicts = conflicts,
                 authenticatedUserId = { currentAuthentication()?.canonicalUserId },
+                currentAuthentication = currentAuthentication,
             )
             val merger = SnapshotMerger(this, currentAuthentication)
             val pull = PullEngine(this, businessApi, validator, merger, currentAuthentication)

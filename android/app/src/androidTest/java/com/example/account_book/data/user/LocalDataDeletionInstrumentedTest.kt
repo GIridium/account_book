@@ -72,7 +72,7 @@ class LocalDataDeletionInstrumentedTest {
 
     private companion object {
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000002310"
-        const val USER_A = "00000000-0000-4000-8000-000000002311"
-        const val USER_B = "00000000-0000-4000-8000-000000002312"
+        const val USER_A = "25231101"
+        const val USER_B = "25231102"
     }
 }

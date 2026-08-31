@@ -1,0 +1,65 @@
+# Task 25 Android 认证跨端最终验收证据
+
+- 日期：2026-08-29～2026-08-31
+- 分支：`feature/android-auth-cutover`
+- `TASK_BASE_SHA`：`626d6dbcf3892271cc105ca4c2de5eac7815585f`
+- Stable 基线：`feature/android-auth` / `d84fcb673aad75e2dee31aeda13bf140eb653711`
+- 设备：物理设备 TGR-W10（API 31、arm64-v8a）与 `emulator-5554`（API 35、x86_64）
+
+## 安全门禁
+
+- 只使用 Compose project `account_book_migration` 的 healthy `postgres-test`，目标为 loopback `15433` 上的 `account_book_test`；`TEST_DB_URL`、`TEST_DB_USERNAME`、`TEST_DB_PASSWORD` 只验证存在性，没有回显值、读取 `.env` 或回退到 `DB_*`。
+- 每个真实 E2E 使用随机 `task25_...` PostgreSQL schema，并在 `finally` 精确删除；最终残留为 0。没有执行 Flyway clean/repair、删除 volume 或连接 `postgres-dev`。
+- 邮件只由既有 `FakeEmailSender` 和 loopback fixture 提供；验证码、测试密码、临时 JWT/Pepper 未写入本证据或日志，没有连接真实 SMTP。
+- 所有 ADB 操作显式使用 `44XUN25113G07005` 或 `emulator-5554`。Release APK 仅构建，没有安装；没有启动、停止、覆盖、卸载、清除、instrumentation、`run-as` 或访问 Stable 应用数据目录。
+
+## Migration 保护
+
+从 Git blob 原始字节复核 V1～V4；Stable、Cutover implementation base、Task 25 base 与当前 HEAD 的 blob object ID 全部一致：
+
+| Migration | Git blob object ID | 规范 LF SHA-256 |
+| --- | --- | --- |
+| V1 | `2241764b03909892ff77ba29a24aa97e008293bf` | `f3a4e350745fef2794d1ba3c695cfa6830658a44c5660b2ef002f76324c72a57` |
+| V2 | `a8f969d244a23b35aa0e7e76bf09283165d35575` | `12432a01156ac5fa4adb423c085b526393e4b6983ecbe88c80d6f5e21633d908` |
+| V3 | `3e95c62524b1c1c30697949df5687204e8bb2a80` | `a4d739c713f074e52d67fdcf2b2f2dca4e145718c5eebf4d95a8bc5bb9a5054e` |
+| V4 | `4650d23c7c5b9c83e182ebc085f7f92aa35979fc` | `c8bab8856c660f2bea65502a97c257a69e9528451ff5a048d32130ace609d9fc` |
+
+旧 V1～V3 常量精确等于同一 Git 内容的 CRLF checkout 哈希；保护测试现只规范化 CRLF 为 LF，BOM、孤立 CR、尾随内容和真实字符变化继续失败。`AndroidSyncV5MigrationTest` 6/6 通过；V1～V5 migration 文件零修改，V1～V5 在随机 schema 中各有一条成功记录。
+
+## Android 身份、Push 与 Budget DELETE
+
+- Android canonical userId 统一为 `1..Long.MAX_VALUE` 的无前导零 ASCII 十进制字符串；非规范、溢出、Unicode 数字和旧 UUID owner 均 fail closed。Session、设备、mutation、operation 与 client transaction 的 UUID 契约保持不变。
+- Debug origin 集中选择：标准模拟器只用 `http://10.0.2.2:8080/`，非模拟器 Debug 只用 `http://127.0.0.1:8080/`；无探测或回退。Release HTTPS allowlist 和 fail-closed 策略不变。
+- Budget DELETE 继续使用 `BUDGET + personal + categoryCode` 的稳定业务身份，没有伪造 remoteId。直接 DELETE 404 与完整 Budget 快照缺失证据类型隔离，并绑定 canonical user、组件、数据库、recovery generation 与冻结 operation。
+- 真实后端验收证明：已同步 Budget 的首次 DELETE 已在服务端完成但响应被客户端丢失，冻结 Outbox 保留；以同一 mutation/expectedVersion 重试取得对应 404 后最终完成。CREATE、UPDATE、GET、错误 category、未确认同步、A→B 或 stale generation 的 404 均不能完成 DELETE；事务失败时 tombstone 与 Outbox 整体回滚。
+
+## 认证 UI 异步准备与主线程 I/O
+
+首次真机 StrictMode 红灯精确定位到 `MainActivity.onCreate -> AppContainer.authUiDependencies -> DeviceIdentityStore/AtomicEncryptedFileStore` 的主线程文件读取。最小修复只调整 `MainActivity.kt` 与 `AppContainer.kt`：
+
+- Device Identity、CredentialStore 与 UserDatabaseManager 的文件依赖在单一 app-scope IO 准备任务中初始化；不修改 alias、AAD、加密格式、原子发布或持久化位置。
+- Activity 先显示固定“正在安全准备认证入口”，生命周期协程成功取得依赖后才创建现有 `AuthViewModel` 并启动既有 bootstrap；销毁会取消旧 Activity 的结果发布。
+- 失败只显示固定“认证入口暂时不可用”，不启动 bootstrap、Refresh、数据库或业务入口，也不显示异常、路径、alias 或身份。
+- 模拟器和真机最终 StrictMode 定向测试均为 1/1，应用栈主线程磁盘/网络违规均为 0。真机另记录 1 次华为系统资源读取，未将其混入应用结果；模拟器平台观察为 0。
+
+真机受控分段样本：Bootstrapping `687234 us`、Refresh `178 us`、SQLCipher 开库 `661596 us`、凭据发布 `898 us`、组件确认 `59 us`、Activity 首帧 `795447 us`；没有重复 Refresh/开库、ANR 或无限等待。真实后端冷启动到个人账本首屏为 `TotalTime 578 ms`、`WaitTime 581 ms`。这些是 TGR-W10 单次观测值，不是新增产品阈值。
+
+## 后端与跨端 E2E
+
+- 完整后端测试使用 `--rerun-tasks` 连续两轮均为 162 tests、0 failures、0 errors、1 skipped。
+- 唯一条件跳过项为 `Task25DeviceBackendHarnessTest.emulator and physical device use the real isolated backend with fake mail()`，原因是普通后端阶段未设置 `TASK25_DEVICE_E2E=true`。
+- 随后显式设置该变量并真实执行最终 Device harness：1 test、0 failures、0 errors、0 skipped，39.764 秒。
+- `GET /api/health` 返回 200；Fake 邮件完成注册、验证、重发与密码流程；真实注册、登录、Refresh userId 通过 Android 十进制身份门并打开匹配 SQLCipher Room。
+- 两设备使用不同 deviceId/Session；共享测试账号产生两个有效且不同的 device hash。模拟器创建基线、真机推进版本、模拟器收到 409 后基于重新验证的当前版本解决冲突。
+- Transaction、Budget、Category、离线 Outbox、响应丢失重放、Push/Pull、冲突、当前设备退出、全部设备退出、离线锁定/本机退出和本地数据删除路径通过受控 E2E；没有连接真实服务。
+
+## Android 完整验收与清理
+
+- 完整 Android JVM：140 tests、0 failures、0 errors、0 skipped。
+- Debug、Release、Debug test APK 构建全部成功。实际身份分别为 `com.example.account_book.cutover`（label `Account Book Cutover`）、`com.example.account_book`（label `account_book`）、`com.example.account_book.cutover.test`，test target 为 `com.example.account_book.cutover`。
+- 最终完整模拟器 instrumentation：87 tests、0 failures、0 errors、6 skipped。6 项均为需要显式真实后端参数的方法，并已由上述 Device harness 实际执行通过。
+- 最终 `postgres-test` 临时 schema 为 0，8080 无监听，两个设备无本轮 ADB reverse；测试数据库、WAL/SHM/journal、包装密钥材料、临时文件和 test alias 均归零。Task 18 已退役的 `account_book_db` 未被创建、读取、打开或删除。
+- 秘密扫描负向 fixture 正确以退出码 7 拒绝；删除 fixture 后，源码、测试/JUnit 输出和真机目标进程 Logcat 扫描退出码 0。没有输出 Token、密码、验证码、完整响应、数据库密钥、userId 或完整数据库路径。
+- Stable 两设备的包路径、version、签名与安装时间稳定字段保持不变；Stable Git 分支、HEAD/ref 与工作区保持冻结。
+
+Task 26 未开始；没有 push、merge 或 amend。

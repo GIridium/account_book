@@ -27,6 +27,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -131,7 +133,7 @@ class UserDatabaseLifecycleInstrumentedTest {
     @Test
     fun missingCorruptMismatchedAndWrongMaterialsFailClosedWithoutChangingInputs() = runBlocking {
         val fixture = createRuntime()
-        users += setOf(USER_C, USER_D, USER_E, USER_F, USER_G, USER_H, USER_I)
+        users += setOf(USER_C, USER_D, USER_E, USER_F, USER_G, USER_H, USER_I, USER_J)
         val random = SecureRandom()
 
         val locationC = createAndClose(fixture, USER_C)
@@ -227,8 +229,25 @@ class UserDatabaseLifecycleInstrumentedTest {
         assertArrayEquals(iDatabaseHash, sha256(locationI.databaseFile))
         assertArrayEquals(iWrapperHash, sha256(locationI.wrappedKeyFile))
 
+        val locationJ = createAndClose(fixture, USER_J)
+        val legacyDatabaseKey = ByteArray(32).also(random::nextBytes)
+        val legacyRecord = legacyUuidDatabaseKeyRecord(locationJ.ownerKey, legacyDatabaseKey)
+        legacyDatabaseKey.fill(0)
+        val legacyEnvelope = try {
+            fixture.crypto.encrypt(fixture.spec, legacyRecord)
+        } finally {
+            legacyRecord.fill(0)
+        }
+        AtomicEncryptedFileStore(locationJ.wrappedKeyDirectory, AndroidAtomicFileOperations)
+            .write(StoreFile.DATABASE_KEY_MATERIAL, legacyEnvelope)
+        val jDatabaseHash = sha256(locationJ.databaseFile)
+        val jWrapperHash = sha256(locationJ.wrappedKeyFile)
+        assertNotNull(captureSuspendFailure { fixture.manager.open(USER_J) })
+        assertArrayEquals(jDatabaseHash, sha256(locationJ.databaseFile))
+        assertArrayEquals(jWrapperHash, sha256(locationJ.wrappedKeyFile))
+
         val beforeInvalid = task12DatabaseResources()
-        assertNotNull(captureSuspendFailure { fixture.manager.open(USER_C.uppercase()) })
+        assertNotNull(captureSuspendFailure { fixture.manager.open("01") })
         assertEquals(beforeInvalid, task12DatabaseResources())
         assertFailure {
             UserDatabaseManager.createForInstrumentation(
@@ -236,12 +255,30 @@ class UserDatabaseLifecycleInstrumentedTest {
                 installationIdentity = INSTALLATION_ID,
             )
         }
-        assertSafeLogcat(locationC, locationD, locationE, locationF, locationG, locationH, locationI)
+        assertSafeLogcat(locationC, locationD, locationE, locationF, locationG, locationH, locationI, locationJ)
 
         println(
             "TASK12_FAILURES wrongAlias=true wrongAad=true missingWrapper=true corruptWrapper=true " +
-                "wrongKey=true corruptDatabase=true ownerMismatch=true purposeMismatch=true shaPreserved=true",
+                "wrongKey=true corruptDatabase=true ownerMismatch=true purposeMismatch=true " +
+                "legacyOwnerRejected=true shaPreserved=true",
         )
+    }
+
+    private fun legacyUuidDatabaseKeyRecord(ownerKey: String, databaseKey: ByteArray): ByteArray {
+        val legacyUserId = "01234567-89ab-4cde-8fab-0123456789ab".toByteArray(Charsets.US_ASCII)
+        val ownerBytes = ownerKey.toByteArray(Charsets.US_ASCII)
+        return ByteBuffer.allocate(12 + legacyUserId.size + ownerBytes.size + databaseKey.size)
+            .order(ByteOrder.BIG_ENDIAN)
+            .put(byteArrayOf(0x41, 0x42, 0x44, 0x4b))
+            .put(1.toByte())
+            .put(2.toByte())
+            .putShort(legacyUserId.size.toShort())
+            .putShort(ownerBytes.size.toShort())
+            .putShort(databaseKey.size.toShort())
+            .put(legacyUserId)
+            .put(ownerBytes)
+            .put(databaseKey)
+            .array()
     }
 
     private fun createRuntime(
@@ -275,7 +312,7 @@ class UserDatabaseLifecycleInstrumentedTest {
     private fun assertSafeLogcat(vararg locations: UserDatabaseLocation) {
         val logcat = drainShellCommand("logcat -d -v brief")
         val forbidden = buildList {
-            addAll(listOf(INSTALLATION_ID, USER_A, USER_B, USER_C, USER_D, USER_E, USER_F, USER_G, USER_H, USER_I))
+            addAll(listOf(INSTALLATION_ID, USER_A, USER_B, USER_C, USER_D, USER_E, USER_F, USER_G, USER_H, USER_I, USER_J))
             locations.forEach { location ->
                 add(location.databaseFile.absolutePath)
                 add(location.wrappedKeyFile.absolutePath)
@@ -341,15 +378,16 @@ class UserDatabaseLifecycleInstrumentedTest {
     companion object {
         private const val CUTOVER_PACKAGE = "com.example.account_book.cutover"
         private const val INSTALLATION_ID = "abcdefab-cdef-4abc-8def-abcdefabc120"
-        private const val USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa121"
-        private const val USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbb122"
-        private const val USER_C = "cccccccc-cccc-4ccc-8ccc-ccccccccc123"
-        private const val USER_D = "dddddddd-dddd-4ddd-8ddd-ddddddddd124"
-        private const val USER_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeee125"
-        private const val USER_F = "ffffffff-ffff-4fff-8fff-fffffffff126"
-        private const val USER_G = "abcdefab-cdef-4abc-8def-abcdefabc127"
-        private const val USER_H = "abcdefab-cdef-4abc-8def-abcdefabc128"
-        private const val USER_I = "abcdefab-cdef-4abc-8def-abcdefabc129"
+        private const val USER_A = "25121001"
+        private const val USER_B = "25121002"
+        private const val USER_C = "25121003"
+        private const val USER_D = "25121004"
+        private const val USER_E = "25121005"
+        private const val USER_F = "25121006"
+        private const val USER_G = "25121007"
+        private const val USER_H = "25121008"
+        private const val USER_I = "25121009"
+        private const val USER_J = "25121010"
         private const val LEGACY_DATABASE_NAME = "account_book_db"
         private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
     }

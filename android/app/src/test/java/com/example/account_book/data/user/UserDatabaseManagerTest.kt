@@ -285,7 +285,7 @@ class UserDatabaseManagerTest {
     companion object {
         private const val TEST_PREFIX = "account_book_test_task12_"
         private const val INSTALLATION_ID = "00000000-0000-4000-8000-000000001200"
-        private const val USER_A = "00000000-0000-4000-8000-000000001211"
-        private const val USER_B = "00000000-0000-4000-8000-000000001212"
+        private const val USER_A = "25121101"
+        private const val USER_B = "25121102"
     }
 }

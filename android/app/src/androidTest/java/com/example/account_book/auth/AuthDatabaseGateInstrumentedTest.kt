@@ -116,8 +116,8 @@ class AuthDatabaseGateInstrumentedTest {
 
     private companion object {
         const val INSTALLATION_ID = "00000000-0000-4000-8000-000000000270"
-        const val USER_A = "00000000-0000-4000-8000-000000000271"
-        const val USER_B = "00000000-0000-4000-8000-000000000272"
+        const val USER_A = "2527101"
+        const val USER_B = "2527102"
         const val SESSION_A = "00000000-0000-4000-8000-000000000273"
         const val SESSION_B = "00000000-0000-4000-8000-000000000274"
         const val ACCESS_A = "task15-instrumentation-access-a"

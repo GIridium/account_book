@@ -1,11 +1,11 @@
 package com.example.account_book.security
 
 import android.content.Context
+import com.example.account_book.auth.requireCanonicalUserId
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
-import java.util.UUID
 
 internal class RefreshCredential private constructor(
     val userId: String,
@@ -164,12 +164,9 @@ internal class CredentialStore(
     }
 
     private fun validateUserId(userId: String) {
-        val parsed = try {
-            UUID.fromString(userId)
+        try {
+            requireCanonicalUserId(userId)
         } catch (_: Throwable) {
-            throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)
-        }
-        if (parsed.toString() != userId) {
             throw SecurityStorageException(SecurityStorageError.INVALID_FORMAT)
         }
     }

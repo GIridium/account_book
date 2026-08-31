@@ -170,8 +170,8 @@ class RefreshAtomicPublicationTest {
     )
 
     private companion object {
-        const val USER_A = "00000000-0000-4000-8000-000000000151"
-        const val USER_B = "00000000-0000-4000-8000-000000000152"
+        const val USER_A = "2515101"
+        const val USER_B = "2515102"
         const val SESSION_A = "00000000-0000-4000-8000-000000000153"
         const val SESSION_B = "00000000-0000-4000-8000-000000000154"
         const val ACCESS_A = "task14-access-a-marker"
