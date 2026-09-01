@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.account_book.auth.AccessSession
 import com.example.account_book.auth.AuthState
+import com.example.account_book.auth.Authenticated
 import com.example.account_book.auth.AccountActionResult
 import com.example.account_book.auth.LocalAccountRisk
 import com.example.account_book.auth.LocalDataDeletionConfirmation
@@ -46,6 +47,7 @@ internal class AuthUiState internal constructor(
     val showLocalDataDeletionDialog: Boolean = false,
     val deletionNeedsFinalConfirmation: Boolean = false,
     val recoveryWaitSeconds: Long = 0,
+    val accountSummary: AccountSummary? = null,
 ) {
     fun copy(
         page: SignedOutPage = this.page,
@@ -59,6 +61,7 @@ internal class AuthUiState internal constructor(
         showLocalDataDeletionDialog: Boolean = this.showLocalDataDeletionDialog,
         deletionNeedsFinalConfirmation: Boolean = this.deletionNeedsFinalConfirmation,
         recoveryWaitSeconds: Long = this.recoveryWaitSeconds,
+        accountSummary: AccountSummary? = this.accountSummary,
     ): AuthUiState = AuthUiState(
         page,
         pendingEmail,
@@ -71,6 +74,7 @@ internal class AuthUiState internal constructor(
         showLocalDataDeletionDialog,
         deletionNeedsFinalConfirmation,
         recoveryWaitSeconds,
+        accountSummary,
     )
 
     override fun toString(): String = "AuthUiState(redacted)"
@@ -106,6 +110,12 @@ internal class AuthUiDependencies(
 ) {
     override fun toString(): String = "AuthUiDependencies(redacted)"
 }
+
+internal data class AccountSummary(
+    val username: String,
+    val email: String?,
+    val nickname: String?,
+)
 
 internal class AuthViewModel(
     private val dependencies: AuthUiDependencies,
@@ -401,6 +411,19 @@ internal class AuthViewModel(
         response.errorBody()?.close()
     }
 
+    fun loadAccountSummary(expectedOwner: String) = launchExclusive {
+        val response = dependencies.protectedAuthApi.me()
+        val body = response.body()
+        if (response.code() == 200 && body != null &&
+            body.id == expectedOwner && dependencies.stateMachine.state.value === Authenticated
+        ) {
+            update(accountSummary = AccountSummary(body.username, body.email, body.nickname), notice = null)
+        } else {
+            closeError(response)
+            update(accountSummary = null, notice = ACCOUNT_SUMMARY_UNAVAILABLE)
+        }
+    }
+
     private fun startRecoveryCountdown() {
         recoveryCountdownJob?.cancel()
         recoveryCountdownJob = viewModelScope.launch {
@@ -452,6 +475,7 @@ internal class AuthViewModel(
         showLocalDataDeletionDialog: Boolean = mutableUiState.value.showLocalDataDeletionDialog,
         deletionNeedsFinalConfirmation: Boolean = mutableUiState.value.deletionNeedsFinalConfirmation,
         recoveryWaitSeconds: Long = mutableUiState.value.recoveryWaitSeconds,
+        accountSummary: AccountSummary? = mutableUiState.value.accountSummary,
     ) {
         mutableUiState.value = AuthUiState(
             page,
@@ -465,6 +489,7 @@ internal class AuthViewModel(
             showLocalDataDeletionDialog,
             deletionNeedsFinalConfirmation,
             recoveryWaitSeconds,
+            accountSummary,
         )
     }
 
@@ -502,5 +527,6 @@ internal class AuthViewModel(
         const val CONTROLLED_RESPONSE_FAILURE = "服务响应无法验证，请稍后重试。"
         const val LOCAL_DATA_FAILURE = "本地安全数据不可用。"
         const val GENERIC_FAILURE = "操作未完成，请稍后重试。"
+        const val ACCOUNT_SUMMARY_UNAVAILABLE = "账户信息暂时无法更新。"
     }
 }

@@ -12,4 +12,8 @@ internal class BusinessUiState(
     val categoryState: CategoryRefreshState = CategoryRefreshState.UNAVAILABLE,
     val notice: String? = null,
     val submitting: Boolean = false,
-) { val canWrite get() = categories.any { it.isActive }; override fun toString() = "BusinessUiState(redacted)" }
+) {
+    val canWrite get() = categories.any { it.isActive }
+    fun categoryName(code: String): String = categories.firstOrNull { it.code == code }?.name ?: "分类暂不可用"
+    override fun toString() = "BusinessUiState(redacted)"
+}

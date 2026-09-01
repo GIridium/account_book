@@ -7,7 +7,7 @@ import java.io.File
 
 class CutoverEntrypointIsolationTest {
     @Test
-    fun mainActivityOnCreateOnlyRendersTheStaticMaintenanceEntry() {
+    fun mainActivityRoutesBusinessOnlyThroughTheAuthenticatedOwnerRuntime() {
         val source = sourceFile("main/java/com/example/account_book/MainActivity.kt").readText()
         val onCreate = extractFunctionBody(source, "override fun onCreate")
         val forbiddenEntries = listOf(
@@ -22,24 +22,10 @@ class CutoverEntrypointIsolationTest {
             "Legacy MainActivity runtime entries remain reachable from onCreate: $forbiddenEntries",
             forbiddenEntries.isEmpty(),
         )
-        assertTrue("MainActivity does not render MaintenanceScreen", onCreate.contains("MaintenanceScreen("))
-
-        val maintenance = sourceFile("main/java/com/example/account_book/ui/maintenance/MaintenanceScreen.kt")
-        assertTrue("MaintenanceScreen source is missing", maintenance.isFile)
-        val maintenanceSource = maintenance.readText()
-        listOf(
-            "AppDatabase",
-            "TransactionRepository",
-            "BudgetRepository",
-            "RetrofitClient",
-            "NavHost(",
-            "rememberNavController(",
-            "LaunchedEffect(",
-            "DisposableEffect(",
-            "onClick =",
-        ).forEach { forbidden ->
-            assertFalse("MaintenanceScreen contains a side-effect or business entry: $forbidden", maintenanceSource.contains(forbidden))
-        }
+        assertTrue(source.contains("authState === Authenticated"))
+        assertTrue(source.contains("container.personalBookRuntime()"))
+        assertTrue(source.contains("PersonalBookRoot(current"))
+        assertFalse(source.contains("MaintenanceScreen("))
     }
 
     private fun extractFunctionBody(source: String, signature: String): String {

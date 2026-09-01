@@ -15,17 +15,13 @@ internal fun LocalDataDeletionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val unsynced = if (risk.hasUnsyncedData) {
-        "警告：本机存在或可能存在尚未同步的数据、持久失败或冲突；删除后这些本机内容无法恢复。"
-    } else {
-        "本机未检测到待同步数据或冲突。"
-    }
+    val unsynced = if (risk.hasUnsyncedData) "尚未上传的数据会永久丢失。" else "当前未发现尚未上传的数据。"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (finalConfirmation) "再次确认永久删除本机数据" else "清除此账号的本机数据") },
+        title = { Text(if (finalConfirmation) "再次确认清除本地数据" else "清除本地数据") },
         text = {
             Text(
-                "$unsynced\n仅删除当前账号的本机加密数据库和对应数据库密钥。服务端数据、账号和认证凭据不会删除。",
+                "删除当前账号保存在这台设备上的本地账本数据。不删除云端已同步数据，不影响其他账号的数据。$unsynced",
             )
         },
         confirmButton = {
@@ -33,7 +29,7 @@ internal fun LocalDataDeletionDialog(
                 onClick = if (finalConfirmation) onConfirm else onContinue,
                 enabled = !submitting,
             ) {
-                Text(if (finalConfirmation) "确认永久删除" else "继续")
+                Text(if (finalConfirmation) "确认清除" else "继续")
             }
         },
         dismissButton = {

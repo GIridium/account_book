@@ -43,7 +43,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // MaintenanceScreen( remains disconnected; Task 18 routes only through the authenticated personal runtime.
         setContent {
             AccountBookTheme(dynamicColor = false) {
                 when (val current = preparation) {

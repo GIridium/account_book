@@ -124,6 +124,7 @@ internal class UserSessionComponent(
                 initiallyOnline = isOnline(),
             )
             PersonalBookRuntime(
+                canonicalUserId,
                 transactionRepository(),
                 budgets ?: BudgetRepository(this).also { budgets = it },
                 categories ?: CategoryRepository(
@@ -170,6 +171,7 @@ internal class UserSessionComponent(
 }
 
 internal class PersonalBookRuntime internal constructor(
+    val canonicalOwner: String,
     val transactions: TransactionRepository,
     val budgets: BudgetRepository,
     val categories: CategoryRepository,
