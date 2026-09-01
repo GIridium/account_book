@@ -38,7 +38,7 @@ class AuthErrorDisclosureInstrumentedTest {
         blocked.release.complete(Unit)
 
         composeRule.waitUntil { !fixture.viewModel.uiState.value.isSubmitting }
-        composeRule.onNodeWithText("登录信息无效，请检查后重试。").assertIsDisplayed()
+        composeRule.onNodeWithText("账号或密码错误。").assertIsDisplayed()
         composeRule.onAllNodesWithText(TEST_IDENTIFIER, substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("账号不存在", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("internal", substring = true).assertCountEquals(0)

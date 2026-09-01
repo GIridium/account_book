@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -26,24 +29,77 @@ internal fun RegisterScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var nickname by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var usernameError by remember { mutableStateOf<AuthFieldError?>(null) }
+    var emailError by remember { mutableStateOf<AuthFieldError?>(null) }
+    var passwordError by remember { mutableStateOf<AuthFieldError?>(null) }
     AuthScreenLayout("注册账号", notice) {
-        listOf(
-            Triple("用户名", username) { value: String -> username = value },
-            Triple("邮箱", email) { value: String -> email = value },
-            Triple("昵称（可选）", nickname) { value: String -> nickname = value },
-        ).forEach { (label, value, change) ->
-            OutlinedTextField(
-                value = value,
-                onValueChange = change,
-                label = { Text(label) },
-                singleLine = true,
-                enabled = !submitting,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
+        RegistrationTextField(
+            label = "用户名",
+            value = username,
+            onValueChange = {
+                username = it
+                if (usernameError != null) usernameError = AuthInputValidation.registrationUsername(it)
+            },
+            enabled = !submitting,
+            tag = AuthTestTags.REGISTER_USERNAME,
+            fieldError = usernameError,
+        )
+        RegistrationTextField(
+            label = "邮箱",
+            value = email,
+            onValueChange = {
+                email = it
+                if (emailError != null) emailError = AuthInputValidation.email(it)
+            },
+            enabled = !submitting,
+            tag = AuthTestTags.REGISTER_EMAIL,
+            fieldError = emailError,
+        )
+        RegistrationTextField("昵称（可选）", nickname, { nickname = it }, !submitting)
+        SensitivePasswordField(
+            value = password,
+            onValueChange = {
+                password = it
+                if (passwordError != null) passwordError = AuthInputValidation.newPassword(it)
+            },
+            label = "密码",
+            enabled = !submitting,
+            tag = AuthTestTags.REGISTER_PASSWORD,
+            error = passwordError,
+            helperText = "密码长度为10～128个字符。",
+        )
+        PrimaryAction("注册账号", submitting) {
+            usernameError = AuthInputValidation.registrationUsername(username)
+            emailError = AuthInputValidation.email(email)
+            passwordError = AuthInputValidation.newPassword(password)
+            if (usernameError == null && emailError == null && passwordError == null) {
+                onRegister(username, email, password, nickname)
+            }
         }
-        SensitivePasswordField(password, { password = it }, "密码", !submitting)
-        PrimaryAction("注册账号", submitting) { onRegister(username, email, password, nickname) }
         TextButton(onClick = onBack, enabled = !submitting) { Text("返回登录") }
     }
+}
+
+@Composable
+private fun RegistrationTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    tag: String? = null,
+    fieldError: AuthFieldError? = null,
+) {
+    FieldErrorText(fieldError)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        enabled = enabled,
+        isError = fieldError != null,
+        modifier = Modifier.fillMaxWidth()
+            .then(if (fieldError == null) Modifier else Modifier.semantics { error(fieldError.message) })
+            .then(if (tag == null) Modifier else Modifier.testTag(tag)),
+    )
+    Spacer(Modifier.height(10.dp))
 }

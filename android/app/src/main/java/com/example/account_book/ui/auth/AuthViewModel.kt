@@ -130,7 +130,9 @@ internal class AuthViewModel(
     fun returnToLogin() = update(page = SignedOutPage.LOGIN, notice = null)
 
     fun login(identifier: String, password: String) = launchExclusive {
-        if (identifier.isBlank() || password.isEmpty()) {
+        if (AuthInputValidation.loginIdentifier(identifier) != null ||
+            AuthInputValidation.loginPassword(password) != null
+        ) {
             update(notice = INVALID_INPUT)
             return@launchExclusive
         }
@@ -141,7 +143,10 @@ internal class AuthViewModel(
     }
 
     fun register(username: String, email: String, password: String, nickname: String?) = launchExclusive {
-        if (username.isBlank() || email.isBlank() || password.isEmpty()) {
+        if (AuthInputValidation.registrationUsername(username) != null ||
+            AuthInputValidation.email(email) != null ||
+            AuthInputValidation.newPassword(password) != null
+        ) {
             update(notice = INVALID_INPUT)
             return@launchExclusive
         }
@@ -433,7 +438,7 @@ internal class AuthViewModel(
 
     private companion object {
         const val INVALID_INPUT = "请完整填写所需信息。"
-        const val LOGIN_REJECTED = "登录信息无效，请检查后重试。"
+        const val LOGIN_REJECTED = "账号或密码错误。"
         const val REGISTRATION_REJECTED = "无法完成注册，请检查信息后重试。"
         const val REGISTRATION_ACCEPTED = "请检查邮箱并输入验证码。"
         const val REGISTRATION_UNCERTAIN = "注册结果暂无法确认；如账号符合条件，验证邮件将会发送。"

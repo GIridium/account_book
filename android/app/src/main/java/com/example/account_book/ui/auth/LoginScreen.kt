@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,9 @@ internal object AuthTestTags {
     const val LOGIN_IDENTIFIER = "auth-login-identifier"
     const val LOGIN_PASSWORD = "auth-login-password"
     const val VERIFICATION_CODE = "auth-verification-code"
+    const val REGISTER_USERNAME = "auth-register-username"
+    const val REGISTER_EMAIL = "auth-register-email"
+    const val REGISTER_PASSWORD = "auth-register-password"
 }
 
 @Composable
@@ -44,23 +49,40 @@ internal fun LoginScreen(
 ) {
     var identifier by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var identifierError by remember { mutableStateOf<AuthFieldError?>(null) }
+    var passwordError by remember { mutableStateOf<AuthFieldError?>(null) }
     AuthScreenLayout("登录", notice) {
+        FieldErrorText(identifierError)
         OutlinedTextField(
             value = identifier,
-            onValueChange = { identifier = it },
+            onValueChange = {
+                identifier = it
+                if (identifierError != null) identifierError = AuthInputValidation.loginIdentifier(it)
+            },
             label = { Text("邮箱或用户名") },
             singleLine = true,
             enabled = !submitting,
-            modifier = Modifier.fillMaxWidth().testTag(AuthTestTags.LOGIN_IDENTIFIER),
+            isError = identifierError != null,
+            modifier = Modifier.fillMaxWidth()
+                .then(fieldErrorSemantics(identifierError))
+                .testTag(AuthTestTags.LOGIN_IDENTIFIER),
         )
         SensitivePasswordField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                if (passwordError != null) passwordError = AuthInputValidation.loginPassword(it)
+            },
             label = "密码",
             enabled = !submitting,
             tag = AuthTestTags.LOGIN_PASSWORD,
+            error = passwordError,
         )
-        PrimaryAction("登录", submitting) { onLogin(identifier, password) }
+        PrimaryAction("登录", submitting) {
+            identifierError = AuthInputValidation.loginIdentifier(identifier)
+            passwordError = AuthInputValidation.loginPassword(password)
+            if (identifierError == null && passwordError == null) onLogin(identifier, password)
+        }
         TextButton(onClick = onRegister, enabled = !submitting) { Text("创建账号") }
         TextButton(onClick = onForgotPassword, enabled = !submitting) { Text("忘记密码") }
     }
@@ -96,18 +118,47 @@ internal fun SensitivePasswordField(
     label: String,
     enabled: Boolean,
     tag: String? = null,
+    error: AuthFieldError? = null,
+    helperText: String? = null,
 ) {
+    FieldErrorText(error)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         singleLine = true,
         enabled = enabled,
+        isError = error != null,
         visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth().then(if (tag == null) Modifier else Modifier.testTag(tag)),
+        modifier = Modifier.fillMaxWidth()
+            .then(fieldErrorSemantics(error))
+            .then(if (tag == null) Modifier else Modifier.testTag(tag)),
     )
+    if (error == null && helperText != null) {
+        Text(
+            helperText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     Spacer(Modifier.height(10.dp))
 }
+
+@Composable
+internal fun FieldErrorText(error: AuthFieldError?) {
+    if (error != null) {
+        Text(
+            error.message,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private fun fieldErrorSemantics(fieldError: AuthFieldError?): Modifier =
+    if (fieldError == null) Modifier else Modifier.semantics { error(fieldError.message) }
 
 @Composable
 internal fun PrimaryAction(label: String, submitting: Boolean, onClick: () -> Unit) {
