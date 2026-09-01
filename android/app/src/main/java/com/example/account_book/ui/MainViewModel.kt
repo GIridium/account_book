@@ -24,13 +24,13 @@ internal class MainViewModel(private val runtime: PersonalBookRuntime) : ViewMod
     fun start() = submit { val catalog = runtime.categories.refresh(); reload(catalog.state, if (catalog.state == CategoryRefreshState.STALE) "分类暂时无法更新" else null) }
     fun retryCategories() = start()
     fun refreshAfterConflict() = submit { reload(state.value.categoryState, null) }
-    fun addTransaction(value: NewTransaction) = submit { runtime.transactions.create(value); localWrite(); reload(state.value.categoryState, "已保存，待同步") }
+    fun addTransaction(value: NewTransaction) = submit { runtime.transactions.create(value); localWrite(); reload(state.value.categoryState, "保存成功") }
     fun updateTransaction(id: java.util.UUID, version: Long, value: NewTransaction) = submit {
         runtime.transactions.update(id, version, TransactionChange(value.bookKey, value.amount, value.categoryCode, value.type, value.remark, value.merchant, value.occurredOn))
         localWrite()
-        reload(state.value.categoryState, "已保存，待同步")
+        reload(state.value.categoryState, "保存成功")
     }
-    fun deleteTransaction(id: java.util.UUID, version: Long) = submit { runtime.transactions.delete(id, version); localWrite(); reload(state.value.categoryState, "已删除，待同步") }
+    fun deleteTransaction(id: java.util.UUID, version: Long) = submit { runtime.transactions.delete(id, version); localWrite(); reload(state.value.categoryState, "已删除") }
     fun saveBudget(categoryCode: String, cents: Long, version: Long?) = submit {
         if (version == null) runtime.budgets.create(BudgetDraft(categoryCode = categoryCode, limitCents = cents))
         else runtime.budgets.update(version, BudgetChange(categoryCode = categoryCode, limitCents = cents))

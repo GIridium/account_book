@@ -129,6 +129,7 @@ internal fun PersonalBookRoot(
                     onAdd = { addTransaction = true },
                     onEdit = { editingTransaction = it },
                     onDelete = { model.deleteTransaction(it.localId, it.serverVersion) },
+                    onRetryCategories = model::retryCategories,
                 )
                 ProductDestination.BUDGETS -> BudgetScreen(
                     state,
