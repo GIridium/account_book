@@ -39,18 +39,13 @@ internal fun AuthStateRoot(viewModel: AuthViewModel) {
                 onRegister = viewModel::openRegistration,
                 onForgotPassword = viewModel::openForgotPassword,
             )
-            SignedOutPage.FORGOT_PASSWORD -> ForgotPasswordScreen(
-                notice = uiState.notice,
-                submitting = uiState.isSubmitting,
-                onSubmit = viewModel::forgotPassword,
-                onReset = viewModel::openResetPassword,
-                onBack = viewModel::returnToLogin,
-            )
-            SignedOutPage.RESET_PASSWORD -> ResetPasswordScreen(
+            SignedOutPage.PASSWORD_RECOVERY -> PasswordRecoveryScreen(
                 initialEmail = uiState.pendingEmail,
                 notice = uiState.notice,
                 submitting = uiState.isSubmitting,
-                onSubmit = viewModel::resetPassword,
+                waitSeconds = uiState.recoveryWaitSeconds,
+                onSendCode = viewModel::forgotPassword,
+                onReset = viewModel::resetPassword,
                 onBack = viewModel::returnToLogin,
             )
         }

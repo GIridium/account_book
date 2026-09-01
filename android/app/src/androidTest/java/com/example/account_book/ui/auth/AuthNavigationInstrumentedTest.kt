@@ -62,8 +62,11 @@ class AuthNavigationInstrumentedTest {
 
         composeRule.onNodeWithText("忘记密码").performClick()
         composeRule.onNodeWithText("找回密码").assertIsDisplayed()
-        composeRule.onNodeWithText("已有重置验证码").performClick()
-        composeRule.onAllNodesWithText("重置密码", substring = false).assertCountEquals(2)
+        composeRule.onNodeWithText("发送验证码").assertIsDisplayed()
+        composeRule.onNodeWithText("验证码").assertIsDisplayed()
+        composeRule.onNodeWithText("新密码").assertIsDisplayed()
+        composeRule.onNodeWithText("确认新密码").assertIsDisplayed()
+        composeRule.onNodeWithText("重置密码").assertIsDisplayed()
         composeRule.onNodeWithText("返回登录").performClick()
 
         fixture.machine.state.value = AwaitingEmailVerification
@@ -94,6 +97,19 @@ class AuthNavigationInstrumentedTest {
         restoration.emulateSavedInstanceStateRestore()
         composeRule.onNodeWithTag(AuthTestTags.LOGIN_IDENTIFIER).assertTextContains(TEST_EMAIL)
         assertEditableTextEmpty(AuthTestTags.LOGIN_PASSWORD)
+
+        composeRule.onNodeWithText("忘记密码").performClick()
+        composeRule.onNodeWithTag(AuthTestTags.RECOVERY_EMAIL).performTextInput(TEST_EMAIL)
+        composeRule.onNodeWithTag(AuthTestTags.RECOVERY_CODE).performTextInput(TEST_CODE)
+        composeRule.onNodeWithTag(AuthTestTags.RECOVERY_PASSWORD).performTextInput(TEST_PASSWORD)
+        composeRule.onNodeWithTag(AuthTestTags.RECOVERY_CONFIRMATION).performTextInput(TEST_PASSWORD)
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithTag(AuthTestTags.RECOVERY_EMAIL).assertTextContains(TEST_EMAIL)
+        assertEditableTextEmpty(AuthTestTags.RECOVERY_CODE)
+        assertEditableTextEmpty(AuthTestTags.RECOVERY_PASSWORD)
+        assertEditableTextEmpty(AuthTestTags.RECOVERY_CONFIRMATION)
+
+        composeRule.onNodeWithText("返回登录").performClick()
 
         fixture.machine.state.value = AwaitingEmailVerification
         fixture.viewModel.setPendingEmailForTest(TEST_EMAIL)

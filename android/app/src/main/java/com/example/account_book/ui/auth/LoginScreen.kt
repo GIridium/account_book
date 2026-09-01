@@ -37,6 +37,10 @@ internal object AuthTestTags {
     const val REGISTER_USERNAME = "auth-register-username"
     const val REGISTER_EMAIL = "auth-register-email"
     const val REGISTER_PASSWORD = "auth-register-password"
+    const val RECOVERY_EMAIL = "auth-recovery-email"
+    const val RECOVERY_CODE = "auth-recovery-code"
+    const val RECOVERY_PASSWORD = "auth-recovery-password"
+    const val RECOVERY_CONFIRMATION = "auth-recovery-confirmation"
 }
 
 @Composable

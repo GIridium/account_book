@@ -23,14 +23,15 @@ import com.example.account_book.network.model.v5.VerifyEmailRequestDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import retrofit2.Response
 
 internal enum class SignedOutPage {
     LOGIN,
-    FORGOT_PASSWORD,
-    RESET_PASSWORD,
+    PASSWORD_RECOVERY,
 }
 
 internal class AuthUiState internal constructor(
@@ -44,6 +45,7 @@ internal class AuthUiState internal constructor(
     val accountRisk: LocalAccountRisk = LocalAccountRisk.UNKNOWN,
     val showLocalDataDeletionDialog: Boolean = false,
     val deletionNeedsFinalConfirmation: Boolean = false,
+    val recoveryWaitSeconds: Long = 0,
 ) {
     fun copy(
         page: SignedOutPage = this.page,
@@ -56,6 +58,7 @@ internal class AuthUiState internal constructor(
         accountRisk: LocalAccountRisk = this.accountRisk,
         showLocalDataDeletionDialog: Boolean = this.showLocalDataDeletionDialog,
         deletionNeedsFinalConfirmation: Boolean = this.deletionNeedsFinalConfirmation,
+        recoveryWaitSeconds: Long = this.recoveryWaitSeconds,
     ): AuthUiState = AuthUiState(
         page,
         pendingEmail,
@@ -67,6 +70,7 @@ internal class AuthUiState internal constructor(
         accountRisk,
         showLocalDataDeletionDialog,
         deletionNeedsFinalConfirmation,
+        recoveryWaitSeconds,
     )
 
     override fun toString(): String = "AuthUiState(redacted)"
@@ -105,10 +109,12 @@ internal class AuthUiDependencies(
 
 internal class AuthViewModel(
     private val dependencies: AuthUiDependencies,
+    private val recoveryPolicy: PasswordRecoveryPolicy = PasswordRecoveryPolicy(),
 ) : ViewModel() {
     private val submission = Mutex()
     private val mutableUiState = MutableStateFlow(AuthUiState())
     private var deletionConfirmation: LocalDataDeletionConfirmation? = null
+    private var recoveryCountdownJob: Job? = null
 
     val uiState: StateFlow<AuthUiState> = mutableUiState.asStateFlow()
     val authState: StateFlow<AuthState> = dependencies.stateMachine.state
@@ -123,9 +129,7 @@ internal class AuthViewModel(
         update(page = SignedOutPage.LOGIN, notice = null)
     }
 
-    fun openForgotPassword() = update(page = SignedOutPage.FORGOT_PASSWORD, notice = null)
-
-    fun openResetPassword() = update(page = SignedOutPage.RESET_PASSWORD, notice = null)
+    fun openForgotPassword() = update(page = SignedOutPage.PASSWORD_RECOVERY, notice = null)
 
     fun returnToLogin() = update(page = SignedOutPage.LOGIN, notice = null)
 
@@ -191,21 +195,39 @@ internal class AuthViewModel(
     }
 
     fun forgotPassword(email: String) = launchExclusive {
-        if (email.isBlank()) {
+        if (AuthInputValidation.email(email) != null) {
             update(notice = INVALID_INPUT)
+            return@launchExclusive
+        }
+        if (!recoveryPolicy.canSend()) {
+            updateRecoveryWait()
             return@launchExclusive
         }
         val normalizedEmail = email.trim()
         val response = dependencies.publicAuthApi.forgotPassword(ForgotPasswordRequestDto(normalizedEmail))
         if (response.code() == 202) {
+            recoveryPolicy.accepted()
             update(pendingEmail = normalizedEmail, notice = PASSWORD_RESET_ACCEPTED)
+            startRecoveryCountdown()
+        } else if (response.code() == 429) {
+            val result = recoveryPolicy.rateLimited(response.headers()["Retry-After"])
+            closeError(response)
+            if (result == RetryAfterResult.Accepted) {
+                update(notice = PasswordRecoveryPolicy.waitMessage(recoveryPolicy.remainingSeconds()))
+                startRecoveryCountdown()
+            } else {
+                update(notice = RATE_LIMITED)
+            }
         } else {
             fail(response, GENERIC_FAILURE)
         }
     }
 
     fun resetPassword(email: String, code: String, newPassword: String) = launchExclusive {
-        if (email.isBlank() || code.isBlank() || newPassword.isEmpty()) {
+        if (AuthInputValidation.email(email) != null ||
+            AuthInputValidation.verificationCode(code) != null ||
+            AuthInputValidation.newPassword(newPassword) != null
+        ) {
             update(notice = INVALID_INPUT)
             return@launchExclusive
         }
@@ -213,6 +235,7 @@ internal class AuthViewModel(
             ResetPasswordRequestDto(email.trim(), code, newPassword),
         )
         if (response.code() == 204) {
+            recoveryCountdownJob?.cancel()
             update(page = SignedOutPage.LOGIN, notice = PASSWORD_RESET_COMPLETE)
         } else {
             fail(response, RESET_REJECTED)
@@ -378,6 +401,30 @@ internal class AuthViewModel(
         response.errorBody()?.close()
     }
 
+    private fun startRecoveryCountdown() {
+        recoveryCountdownJob?.cancel()
+        recoveryCountdownJob = viewModelScope.launch {
+            do {
+                updateRecoveryWait()
+                if (recoveryPolicy.remainingSeconds() > 0) delay(250)
+            } while (recoveryPolicy.remainingSeconds() > 0)
+            updateRecoveryWait()
+        }
+    }
+
+    private fun updateRecoveryWait() {
+        val seconds = recoveryPolicy.remainingSeconds()
+        val currentNotice = mutableUiState.value.notice
+        update(
+            recoveryWaitSeconds = seconds,
+            notice = when {
+                recoveryPolicy.serverWaitActive() && seconds > 0 -> PasswordRecoveryPolicy.waitMessage(seconds)
+                seconds == 0L && currentNotice?.startsWith("请求次数较多，请在 ") == true -> null
+                else -> currentNotice
+            },
+        )
+    }
+
     private fun launchExclusive(block: suspend () -> Unit) {
         if (!submission.tryLock()) return
         update(isSubmitting = true, notice = null)
@@ -404,6 +451,7 @@ internal class AuthViewModel(
         accountRisk: LocalAccountRisk = mutableUiState.value.accountRisk,
         showLocalDataDeletionDialog: Boolean = mutableUiState.value.showLocalDataDeletionDialog,
         deletionNeedsFinalConfirmation: Boolean = mutableUiState.value.deletionNeedsFinalConfirmation,
+        recoveryWaitSeconds: Long = mutableUiState.value.recoveryWaitSeconds,
     ) {
         mutableUiState.value = AuthUiState(
             page,
@@ -416,6 +464,7 @@ internal class AuthViewModel(
             accountRisk,
             showLocalDataDeletionDialog,
             deletionNeedsFinalConfirmation,
+            recoveryWaitSeconds,
         )
     }
 
@@ -444,8 +493,8 @@ internal class AuthViewModel(
         const val REGISTRATION_UNCERTAIN = "注册结果暂无法确认；如账号符合条件，验证邮件将会发送。"
         const val VERIFICATION_ACCEPTED = "如果账号符合条件，验证邮件将会发送。"
         const val PASSWORD_RESET_ACCEPTED = "如果账号符合条件，重置邮件将会发送。"
-        const val PASSWORD_RESET_COMPLETE = "密码已重置，请重新登录。"
-        const val RESET_REJECTED = "无法重置密码，请检查信息后重试。"
+        const val PASSWORD_RESET_COMPLETE = "密码已修改，请使用新密码登录。"
+        const val RESET_REJECTED = "验证码错误或已过期，请重新获取。"
         const val ACCESS_REJECTED = "当前操作不被允许。"
         const val CONFLICT = "当前信息无法使用，请检查后重试。"
         const val RATE_LIMITED = "操作过于频繁，请稍后重试。"
