@@ -3,6 +3,7 @@ package com.example.account_book.ui.business
 import com.example.account_book.data.user.CategoryType
 import com.example.account_book.data.user.UserSyncState
 import com.example.account_book.domain.transaction.Transaction
+import com.example.account_book.domain.budget.Budget
 import java.time.LocalDate
 
 internal data class HomeSummary(
@@ -17,6 +18,13 @@ internal data class TransactionFilter(
     val through: LocalDate? = null,
     val type: CategoryType? = null,
     val categoryCode: String? = null,
+)
+
+internal data class BudgetSummary(
+    val limitCents: Long,
+    val spentCents: Long,
+    val remainingCents: Long,
+    val items: List<Budget>,
 )
 
 internal object ProductBookPresentation {
@@ -41,6 +49,18 @@ internal object ProductBookPresentation {
         val negative = cents < 0
         val magnitude = if (negative) Math.negateExact(cents) else cents
         return "${if (negative) "-" else ""}${magnitude / 100}.${(magnitude % 100).toString().padStart(2, '0')}"
+    }
+
+    fun budgets(values: List<Budget>): BudgetSummary {
+        val visible = values.filter { it.syncState != UserSyncState.PENDING_DELETE }.sortedBy { it.categoryCode }
+        val limits = visible.fold(0L) { total, budget -> Math.addExact(total, budget.limitCents) }
+        val spent = visible.fold(0L) { total, budget -> Math.addExact(total, budget.spentCents) }
+        return BudgetSummary(limits, spent, Math.subtractExact(limits, spent), visible)
+    }
+
+    fun budgetProgress(spentCents: Long, limitCents: Long): Float {
+        if (limitCents <= 0) return 0f
+        return (spentCents.toDouble() / limitCents.toDouble()).coerceIn(0.0, 1.0).toFloat()
     }
 
     private fun visibleTransactions(transactions: List<Transaction>): List<Transaction> = transactions

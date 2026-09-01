@@ -10,6 +10,7 @@ import com.example.account_book.data.user.CategoryRefreshState
 import com.example.account_book.data.user.CategoryType
 import com.example.account_book.data.user.UserSyncState
 import com.example.account_book.domain.category.Category
+import com.example.account_book.domain.budget.Budget
 import com.example.account_book.domain.money.MoneyCents
 import com.example.account_book.domain.transaction.Transaction
 import com.example.account_book.ui.theme.AccountBookTheme
@@ -54,6 +55,26 @@ class ProductBusinessFlowsInstrumentedTest {
             AccountBookTheme(dynamicColor = false) { HomeScreen(state) {} }
         }
         composeRule.onNodeWithText("分类暂不可用").assertIsDisplayed()
+    }
+
+    @Test
+    fun budgetRouteShowsExactOverviewAndHidesPendingDeletes() {
+        val state = BusinessUiState(
+            budgets = listOf(
+                Budget("personal", "expense.food", 10_000, 2_500, 1, UserSyncState.SYNCED),
+                Budget("personal", "expense.hidden", 99_999, 99_999, 1, UserSyncState.PENDING_DELETE),
+            ),
+            categories = listOf(Category("expense.food", "餐饮", CategoryType.EXPENSE, null, true)),
+            categoryState = CategoryRefreshState.FRESH,
+        )
+        composeRule.setContent {
+            AccountBookTheme(dynamicColor = false) { BudgetScreen(state, {}, {}, {}, {}) }
+        }
+        composeRule.onNodeWithText("总额度 ¥100.00").assertIsDisplayed()
+        composeRule.onNodeWithText("已用 ¥25.00").assertIsDisplayed()
+        composeRule.onNodeWithText("剩余 ¥75.00").assertIsDisplayed()
+        composeRule.onAllNodesWithText("expense.hidden", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("待同步", substring = true).assertCountEquals(0)
     }
 
     private fun transaction(id: String, remark: String, state: UserSyncState) = Transaction(

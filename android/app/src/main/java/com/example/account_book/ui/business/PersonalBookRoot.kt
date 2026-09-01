@@ -23,6 +23,7 @@ import com.example.account_book.AddTransactionScreen
 import com.example.account_book.data.user.CategoryRefreshState
 import com.example.account_book.di.PersonalBookRuntime
 import com.example.account_book.domain.transaction.Transaction
+import com.example.account_book.domain.budget.Budget
 import com.example.account_book.ui.BudgetEditDialog
 import com.example.account_book.ui.MainViewModel
 import com.example.account_book.ui.account.AccountSecurityScreen
@@ -65,6 +66,7 @@ internal fun PersonalBookRoot(
     var addTransaction by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
     var addBudget by remember { mutableStateOf(false) }
+    var editingBudget by remember { mutableStateOf<Budget?>(null) }
 
     LaunchedEffect(model) { model.start() }
     LaunchedEffect(model) {
@@ -134,7 +136,9 @@ internal fun PersonalBookRoot(
                 ProductDestination.BUDGETS -> BudgetScreen(
                     state,
                     onAdd = { addBudget = true },
+                    onEdit = { editingBudget = it },
                     onDelete = { model.deleteBudget(it.categoryCode, it.serverVersion) },
+                    onRetryCategories = model::retryCategories,
                 )
                 ProductDestination.PROFILE -> if (showSecurity) {
                     AccountSecurityScreen(
@@ -188,5 +192,19 @@ internal fun PersonalBookRoot(
             },
             onDismiss = { addBudget = false },
         )
+    }
+    editingBudget?.let { budget ->
+        val category = activeCategories.firstOrNull { it.code == budget.categoryCode }
+        if (category != null) {
+            BudgetEditDialog(
+                categories = listOf(category),
+                initial = budget,
+                onSave = { code, cents ->
+                    model.saveBudget(code, cents, budget.serverVersion)
+                    editingBudget = null
+                },
+                onDismiss = { editingBudget = null },
+            )
+        }
     }
 }

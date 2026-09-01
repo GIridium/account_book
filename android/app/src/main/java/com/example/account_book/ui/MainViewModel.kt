@@ -35,9 +35,9 @@ internal class MainViewModel(private val runtime: PersonalBookRuntime) : ViewMod
         if (version == null) runtime.budgets.create(BudgetDraft(categoryCode = categoryCode, limitCents = cents))
         else runtime.budgets.update(version, BudgetChange(categoryCode = categoryCode, limitCents = cents))
         localWrite()
-        reload(state.value.categoryState, "已保存，待同步")
+        reload(state.value.categoryState, "保存成功")
     }
-    fun deleteBudget(categoryCode: String, version: Long) = submit { runtime.budgets.delete(categoryCode, version); localWrite(); reload(state.value.categoryState, "已删除，待同步") }
+    fun deleteBudget(categoryCode: String, version: Long) = submit { runtime.budgets.delete(categoryCode, version); localWrite(); reload(state.value.categoryState, "已删除") }
     private fun localWrite() = runtime.sync.request(SyncTrigger.LOCAL_WRITE)
     private suspend fun reload(categoryState: CategoryRefreshState, notice: String?) { mutable.value = BusinessUiState(runtime.transactions.list(), runtime.budgets.list(), runtime.categories.allForDisplay(), categoryState, notice, false) }
     private fun submit(block: suspend () -> Unit) {
