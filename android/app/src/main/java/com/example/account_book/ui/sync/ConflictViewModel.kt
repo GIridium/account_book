@@ -36,7 +36,7 @@ internal class ConflictViewModel(
             .onSuccess { (conflicts, failures) ->
                 mutable.value = ConflictUiState(conflicts, failures, mutable.value.selected)
             }
-            .onFailure { mutable.value = ConflictUiState(notice = "同步问题暂时无法读取") }
+            .onFailure { mutable.value = ConflictUiState(notice = "数据更新问题暂时无法读取") }
     }
 
     fun select(item: ConflictListItem) {

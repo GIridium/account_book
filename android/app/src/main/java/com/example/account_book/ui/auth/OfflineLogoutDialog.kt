@@ -17,7 +17,7 @@ internal fun OfflineLogoutDialog(
         title = { Text("确认从本机退出？") },
         text = {
             Column {
-                Text("服务端 Session 尚未撤销。")
+                Text("服务器上的当前登录状态尚未撤销。")
                 Text("未同步的本地数据仍保留在本机数据库中。")
                 Text("确认后只关闭并锁定本地数据库、清除本地认证凭据；不会删除用户数据库。")
             }

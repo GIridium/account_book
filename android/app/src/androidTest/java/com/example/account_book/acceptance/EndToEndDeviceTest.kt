@@ -219,6 +219,11 @@ class EndToEndDeviceTest {
                 204,
                 clients.publicAuthApi.resetPassword(ResetPasswordRequestDto(email, resetCode, resetPassword)).code(),
             )
+            val oldPasswordLogin = clients.publicAuthApi.login(
+                LoginRequestDto(email, password, deviceId, "Task 25 device"),
+            )
+            assertEquals(401, oldPasswordLogin.code())
+            oldPasswordLogin.errorBody()?.close()
             val loggedIn = clients.publicAuthApi.login(
                 LoginRequestDto(email, resetPassword, deviceId, "Task 25 device"),
             )

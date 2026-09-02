@@ -61,7 +61,7 @@ class LogoutAndDeletionUiTest {
         assertEquals(listOf("lock"), actions)
         compose.onNodeWithText("仅从本机退出").assertIsDisplayed()
         compose.onNodeWithText("取消").assertIsDisplayed()
-        compose.onNodeWithText("仅从本机退出不会撤销服务端 Session。").assertIsDisplayed()
+        compose.onNodeWithText("仅从本机退出不会退出其他设备上的登录状态。").assertIsDisplayed()
     }
 
     @Test

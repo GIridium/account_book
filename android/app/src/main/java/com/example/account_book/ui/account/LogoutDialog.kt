@@ -32,9 +32,9 @@ internal fun LogoutDialog(
         return
     }
     val warning = if (risk.hasUnsyncedData) {
-        "本机可能有待同步变更、持久失败或冲突。锁定和普通退出会保留这些数据；同一账号重新验证或登录后可继续处理。"
+        "本机可能有尚未上传的数据或需要处理的问题。锁定和退出登录会保留这些数据；同一账号重新验证或登录后可继续处理。"
     } else {
-        "本机没有检测到待同步变更或未解决冲突。"
+        "本机没有检测到尚未上传的数据或需要处理的问题。"
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -42,7 +42,7 @@ internal fun LogoutDialog(
         text = {
             Column {
                 Text(warning)
-                if (!online) Text("仅从本机退出不会撤销服务端 Session。")
+                if (!online) Text("仅从本机退出不会退出其他设备上的登录状态。")
             }
         },
         confirmButton = {
