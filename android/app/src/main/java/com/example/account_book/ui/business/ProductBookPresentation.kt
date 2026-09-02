@@ -1,9 +1,10 @@
 package com.example.account_book.ui.business
 
 import com.example.account_book.data.user.CategoryType
-import com.example.account_book.data.user.UserSyncState
-import com.example.account_book.domain.transaction.Transaction
 import com.example.account_book.domain.budget.Budget
+import com.example.account_book.domain.transaction.Transaction
+import com.example.account_book.ui.sync.EntrySyncPresentation
+import com.example.account_book.ui.sync.SyncPresentationPolicy
 import java.time.LocalDate
 
 internal data class HomeSummary(
@@ -52,7 +53,7 @@ internal object ProductBookPresentation {
     }
 
     fun budgets(values: List<Budget>): BudgetSummary {
-        val visible = values.filter { it.syncState != UserSyncState.PENDING_DELETE }.sortedBy { it.categoryCode }
+        val visible = values.filter { SyncPresentationPolicy.entry(it.syncState) != EntrySyncPresentation.OMIT }.sortedBy { it.categoryCode }
         val limits = visible.fold(0L) { total, budget -> Math.addExact(total, budget.limitCents) }
         val spent = visible.fold(0L) { total, budget -> Math.addExact(total, budget.spentCents) }
         return BudgetSummary(limits, spent, Math.subtractExact(limits, spent), visible)
@@ -65,7 +66,7 @@ internal object ProductBookPresentation {
 
     private fun visibleTransactions(transactions: List<Transaction>): List<Transaction> = transactions
         .asSequence()
-        .filter { it.syncState != UserSyncState.PENDING_DELETE }
+        .filter { SyncPresentationPolicy.entry(it.syncState) != EntrySyncPresentation.OMIT }
         .sortedWith(compareByDescending<Transaction> { it.occurredOn }.thenByDescending { it.localId })
         .toList()
 

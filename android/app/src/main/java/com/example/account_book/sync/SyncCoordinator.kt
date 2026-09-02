@@ -178,7 +178,9 @@ internal class SyncCoordinator(
             if (next === SyncUiState.Success) {
                 successSequence = Math.addExact(successSequence, 1L)
                 expectedSuccessSequence = successSequence
-                mutableEvents.tryEmit(SyncUiEvent.Completed(successSequence))
+                if (result.hasBusinessChanges()) {
+                    mutableEvents.tryEmit(SyncUiEvent.Completed(successSequence))
+                }
             }
         }
         expectedSuccessSequence?.takeIf { published }?.let { expected ->
@@ -279,6 +281,14 @@ internal class SyncCoordinator(
         }
         return if (transactionComplete && budgetComplete) SyncUiState.Success else SyncUiState.Idle
     }
+
+    private fun SyncCycleResult.hasBusinessChanges(): Boolean =
+        push.completed > 0 || pull.transactions.hasBusinessChanges() || pull.budgets.hasBusinessChanges()
+
+    private fun PullEntityResult.hasBusinessChanges(): Boolean =
+        (this as? PullEntityResult.Completed)?.summary?.let { summary ->
+            summary.inserted > 0 || summary.updated > 0 || summary.deleted > 0
+        } == true
 
     override fun toString(): String = "SyncCoordinator(redacted)"
 

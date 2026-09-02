@@ -25,20 +25,23 @@ class SyncStatusUiTest {
         compose.onAllNodesWithText("已联网").assertCountEquals(0)
         compose.onAllNodesWithText("同步状态").assertCountEquals(0)
 
+        compose.runOnIdle { state.value = SyncUiState.Success }
+        compose.onAllNodesWithText("数据已更新").assertCountEquals(0)
+
         compose.runOnIdle { state.value = SyncUiState.Offline }
-        compose.onNodeWithText("离线使用，个人账本变更将在联网后同步").assertIsDisplayed()
+        compose.onNodeWithText("当前离线，数据已保存在本机，联网后将自动更新。").assertIsDisplayed()
     }
 
     @Test
     fun realStatesUseAccessibleTextAndConflictOffersEntry() {
         val state = mutableStateOf<SyncUiState>(SyncUiState.Syncing)
         compose.setContent { SyncStatusHost(state.value) {} }
-        compose.onNodeWithText("正在同步个人账本").assertIsDisplayed()
+        compose.onNodeWithText("正在更新数据").assertIsDisplayed()
         compose.runOnIdle { state.value = SyncUiState.PartialFailure }
-        compose.onNodeWithText("部分内容同步失败，已成功的内容仍然保留").assertIsDisplayed()
+        compose.onNodeWithText("部分数据暂时无法更新").assertIsDisplayed()
         compose.runOnIdle { state.value = SyncUiState.Conflict(2) }
-        compose.onNodeWithText("有 2 项修改需要处理").assertIsDisplayed()
-        compose.onNodeWithText("查看冲突").assertIsDisplayed()
+        compose.onNodeWithText("有 2 项需要处理").assertIsDisplayed()
+        compose.onNodeWithText("查看详情").assertIsDisplayed()
     }
 
     @Test
@@ -63,6 +66,8 @@ class SyncStatusUiTest {
     fun persistedFailureRemainsVisibleWhenIssueScreenIsRecreated() {
         val failure = com.example.account_book.sync.PersistentFailureListItem(
             operationId = UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            entityLocalId = "00000000-0000-0000-0000-000000000003",
+            bookKey = "personal",
             entityType = SyncEntityType.TRANSACTION,
             retryable = true,
         )
@@ -76,6 +81,6 @@ class SyncStatusUiTest {
             )
         }
 
-        compose.onNodeWithText("账目 同步失败，将稍后重试").assertIsDisplayed()
+        compose.onNodeWithText("账目 更新失败，可以重试").assertIsDisplayed()
     }
 }

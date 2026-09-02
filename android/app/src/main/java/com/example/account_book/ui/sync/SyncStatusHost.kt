@@ -14,20 +14,31 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun SyncStatusHost(state: SyncUiState, onOpenIssues: () -> Unit) {
-    if (state === SyncUiState.Idle) return
+    if (state === SyncUiState.Idle || state === SyncUiState.Success) return
     Column(
         Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics {
-            contentDescription = "同步状态"
+            contentDescription = "数据更新状态"
         },
     ) {
         when (state) {
-            SyncUiState.Idle -> Unit
-            SyncUiState.Offline -> Text("离线使用，个人账本变更将在联网后同步")
-            SyncUiState.Syncing -> { Text("正在同步个人账本"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            SyncUiState.Success -> Text("同步已完成")
-            SyncUiState.PartialFailure -> { Text("部分内容同步失败，已成功的内容仍然保留"); TextButton(onClick = onOpenIssues) { Text("查看同步问题") } }
-            SyncUiState.Failed -> { Text("同步失败，需要稍后重试"); TextButton(onClick = onOpenIssues) { Text("查看同步问题") } }
-            is SyncUiState.Conflict -> { Text("有 ${state.count} 项修改需要处理"); TextButton(onClick = onOpenIssues) { Text("查看冲突") } }
+            SyncUiState.Idle, SyncUiState.Success -> Unit
+            SyncUiState.Offline -> Text("当前离线，数据已保存在本机，联网后将自动更新。")
+            SyncUiState.Syncing -> {
+                Text("正在更新数据")
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            SyncUiState.PartialFailure -> {
+                Text("部分数据暂时无法更新")
+                TextButton(onClick = onOpenIssues) { Text("查看数据更新问题") }
+            }
+            SyncUiState.Failed -> {
+                Text("数据更新失败，请重试")
+                TextButton(onClick = onOpenIssues) { Text("查看数据更新问题") }
+            }
+            is SyncUiState.Conflict -> {
+                Text("有 ${state.count} 项需要处理")
+                TextButton(onClick = onOpenIssues) { Text("查看详情") }
+            }
             SyncUiState.ReauthenticationRequired -> Text("登录状态已失效，请重新登录")
         }
     }

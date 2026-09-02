@@ -27,12 +27,12 @@ internal fun ConflictListScreen(
     onBack: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("同步冲突")
+        Text("数据更新问题")
         notice?.let { Text(it) }
-        if (items.isEmpty() && failures.isEmpty()) Text("当前没有需要处理的同步问题")
+        if (items.isEmpty() && failures.isEmpty()) Text("当前没有需要处理的数据更新问题")
         failures.forEach { failure ->
             val entity = if (failure.entityType.name == "TRANSACTION") "账目" else "预算"
-            Text(if (failure.retryable) "$entity 同步失败，将稍后重试" else "$entity 同步失败，需要处理")
+            Text(if (failure.retryable) "$entity 更新失败，可以重试" else "$entity 更新失败，需要处理")
         }
         LazyColumn(Modifier.fillMaxWidth()) {
             items(items, key = { it.conflictId }) { item ->
@@ -45,6 +45,6 @@ internal fun ConflictListScreen(
                 }
             }
         }
-        TextButton(onClick = onBack) { Text("返回个人账本") }
+        TextButton(onClick = onBack) { Text("返回") }
     }
 }

@@ -44,6 +44,8 @@ internal class ConflictListItem(
 
 internal class PersistentFailureListItem(
     val operationId: UUID,
+    val entityLocalId: String,
+    val bookKey: String,
     val entityType: SyncEntityType,
     val retryable: Boolean,
 ) { override fun toString(): String = "PersistentFailureListItem(redacted)" }
@@ -120,6 +122,8 @@ internal class ConflictRepository(
             .map {
                 PersistentFailureListItem(
                     operationId = it.operationId,
+                    entityLocalId = it.entityLocalId,
+                    bookKey = it.bookKey,
                     entityType = it.entityType,
                     retryable = it.status == SyncOperationStatus.RETRYABLE_FAILURE,
                 )

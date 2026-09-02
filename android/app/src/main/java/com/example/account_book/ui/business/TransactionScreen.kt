@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.example.account_book.data.user.CategoryType
 import com.example.account_book.domain.transaction.Transaction
 import java.time.LocalDate
+import com.example.account_book.ui.sync.EntrySyncPresentation
+import com.example.account_book.ui.sync.SyncPresentationPolicy
 
 @Composable
 internal fun TransactionScreen(
@@ -72,6 +74,9 @@ internal fun TransactionScreen(
                             transaction.remark?.takeIf(String::isNotBlank)?.let { Text(it) }
                             Text(transaction.occurredOn.toString())
                             Text("${if (transaction.type == CategoryType.INCOME) "+" else "-"}¥${transaction.amount.toDecimalString()}")
+                            if (SyncPresentationPolicy.entry(transaction.syncState) == EntrySyncPresentation.NEEDS_ACTION) {
+                                Text("需要处理")
+                            }
                         }
                         TextButton(
                             onClick = { onEdit(transaction) },

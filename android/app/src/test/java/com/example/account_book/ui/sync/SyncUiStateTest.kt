@@ -48,7 +48,7 @@ class SyncUiStateTest {
         val release = CompletableDeferred<Unit>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val coordinator = SyncCoordinator(
-            pullTask = PullTask { entered.complete(Unit); release.await(); pullSuccess() },
+            pullTask = PullTask { entered.complete(Unit); release.await(); pullWithChanges() },
             scope = scope,
             successDurationMillis = 60_000L,
             pushTask = PushTask { pushSuccess() },
@@ -78,6 +78,27 @@ class SyncUiStateTest {
         )
         coordinator.synchronize(SyncTrigger.NETWORK_RECOVERED)
         assertSame(SyncUiState.PartialFailure, coordinator.state.value)
+    }
+
+    @Test
+    fun unchangedCompleteSnapshotIsQuietAndEmitsNoCompletedEvent() = runBlocking {
+        val completedEvents = AtomicInteger(0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val coordinator = SyncCoordinator(
+            pullTask = PullTask { pullSuccess() },
+            scope = scope,
+            successDurationMillis = 60_000L,
+            pushTask = PushTask { pushSuccess() },
+        )
+        val collector = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.events.collect { if (it is SyncUiEvent.Completed) completedEvents.incrementAndGet() }
+        }
+        coordinator.synchronize(SyncTrigger.AUTHENTICATED)
+        kotlinx.coroutines.yield()
+        assertSame(SyncUiState.Success, coordinator.state.value)
+        assertEquals(0, completedEvents.get())
+        collector.cancelAndJoin()
+        scope.cancel()
     }
 
     @Test
@@ -378,6 +399,10 @@ class SyncUiStateTest {
     private fun pushSuccess() = PushBatchResult(0, 0, 0, 0)
     private fun pullSuccess() = PullBatchResult(
         PullEntityResult.Completed(MergeSummary(0, 0, 0, 0, 0)),
+        PullEntityResult.Completed(MergeSummary(0, 0, 0, 0, 0)),
+    )
+    private fun pullWithChanges() = PullBatchResult(
+        PullEntityResult.Completed(MergeSummary(1, 0, 0, 0, 0)),
         PullEntityResult.Completed(MergeSummary(0, 0, 0, 0, 0)),
     )
 }

@@ -77,6 +77,22 @@ class ProductBusinessFlowsInstrumentedTest {
         composeRule.onAllNodesWithText("待同步", substring = true).assertCountEquals(0)
     }
 
+    @Test
+    fun conflictIsDiscoverableWithoutExposingQueuedTechnicalStates() {
+        val conflict = transaction("00000000-0000-4000-8000-000000000204", "conflict-entry", UserSyncState.CONFLICT)
+        val queued = transaction("00000000-0000-4000-8000-000000000205", "queued-entry", UserSyncState.PENDING_UPDATE)
+        val state = BusinessUiState(
+            transactions = listOf(conflict, queued),
+            categories = listOf(Category("expense.food", "餐饮", CategoryType.EXPENSE, null, true)),
+            categoryState = CategoryRefreshState.FRESH,
+        )
+        composeRule.setContent {
+            AccountBookTheme(dynamicColor = false) { TransactionScreen(state, {}, {}, {}, {}) }
+        }
+        composeRule.onNodeWithText("需要处理").assertIsDisplayed()
+        composeRule.onAllNodesWithText("待同步", substring = true).assertCountEquals(0)
+    }
+
     private fun transaction(id: String, remark: String, state: UserSyncState) = Transaction(
         localId = UUID.fromString(id),
         remoteId = null,

@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.account_book.domain.budget.Budget
 import com.example.account_book.domain.budget.BudgetCents
+import com.example.account_book.ui.sync.EntrySyncPresentation
+import com.example.account_book.ui.sync.SyncPresentationPolicy
 
 @Composable
 internal fun BudgetScreen(
@@ -56,6 +58,9 @@ internal fun BudgetScreen(
                             progress = { ProductBookPresentation.budgetProgress(budget.spentCents, budget.limitCents) },
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (SyncPresentationPolicy.entry(budget.syncState) == EntrySyncPresentation.NEEDS_ACTION) {
+                            Text("需要处理")
+                        }
                         Row {
                             TextButton(
                                 onClick = { onEdit(budget) },
