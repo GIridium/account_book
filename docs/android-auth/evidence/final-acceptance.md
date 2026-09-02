@@ -111,3 +111,13 @@ android/scripts/check-sensitive-output.ps1 -Mode Scan
 - 最终 8080 无监听、两设备 ADB reverse 为空；两设备 Cutover `databases` 目录为空，数据库包装目录为空或不存在，仅保留正常的 install device identity。源码、JUnit/Android 输出与机器报告秘密扫描通过。
 - TM-010、TM-021、TM-042、TM-043 已按最终树真实类/方法重映射并删除不存在的旧类名。TM-042 的 Android `503 -> awaitEmailVerification` 分支没有独立直接测试，现明确记录为非阻断追踪缺口。
 - Room schema version 1、V1～V5 migration、后端生产代码、Stable Git 与 Stable 包 metadata 均未变化。两个 Legacy 发布门禁继续未解决；本次没有实现、弱化或关闭它们。
+
+## 2026-09-02 Android 产品体验修复终局补充
+
+- 实施基线为 `099130d205101e558ec04bcee28687d95009880b`；Task 02～08 的七个独立提交完成字段校验、单页找回密码、正式四页导航、首页/账目/预算产品界面、同步展示与安全策略测试。
+- Task 09 最终测试树补齐 UX-001～UX-044 的直接自动化证明。定向 JVM 14/14；两类定向 Compose instrumentation 在模拟器与真机各 14/14；完整 JVM 173/173；完整 instrumentation 每台 109 项、0 failures/errors、6 skipped。
+- 6 个 skipped 是显式真实后端参数门禁。随后在 healthy `postgres-test`、随机临时 schema、Fake 邮件和两台已验证设备上运行 `Task25DeviceBackendHarnessTest`：1/1、0 skipped、38.003 秒；物理设备冷启动 `TotalTime 584 ms`、`WaitTime 586 ms`，正式“首页”门禁为 true。
+- 用户授权的一行范围扩展只把 `AndroidSyncEndToEndTest.kt` 的旧首屏标题“个人账本”改为当前正式标题“首页”；没有改动 harness 的流程、断言范围、后端生产代码或 API。
+- 最终 `postgres-test` healthy；临时 `ux_*`、`uxh_*`、`task25_*` schema 为 0；V1～V5 成功记录各一条、失败记录 0；8080 监听和两台设备 ADB reverse 均为 0；两台设备测试数据库/no-backup 测试文件均为 0。
+- 敏感输出扫描为 clean；Room schema、V1～V5 migration、后端生产代码、Gradle、Manifest、资源、依赖和 Compose 零变化；实施增量 merge commit 为 0。
+- 详细 UX 映射、测试命令和资源清理记录见 `android-product-experience-remediation.md`。两个 Legacy 门禁仍未解决并继续阻断公开发布。

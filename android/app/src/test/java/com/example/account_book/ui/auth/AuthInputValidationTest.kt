@@ -19,4 +19,23 @@ class AuthInputValidationTest {
         assertEquals(AuthFieldError.PASSWORD_REQUIRED, AuthInputValidation.newPassword(""))
         assertEquals(AuthFieldError.PASSWORD_REQUIRED, AuthInputValidation.loginPassword(""))
     }
+
+    @Test
+    fun verificationCodeAcceptsExactlySixAsciiDigits() {
+        assertNull(AuthInputValidation.verificationCode("012345"))
+        listOf("", "12345", "1234567", " 12345", "12345 ", "１２３４５６", "12345a", "12345-")
+            .forEach { value ->
+                assertEquals(
+                    AuthFieldError.VERIFICATION_CODE_INVALID,
+                    AuthInputValidation.verificationCode(value),
+                )
+            }
+    }
+
+    @Test
+    fun confirmationRequiresAValueAndExactPasswordMatch() {
+        assertEquals(AuthFieldError.CONFIRM_PASSWORD_REQUIRED, AuthInputValidation.confirmation("", "abcdefghij"))
+        assertEquals(AuthFieldError.PASSWORD_MISMATCH, AuthInputValidation.confirmation("abcdefghik", "abcdefghij"))
+        assertNull(AuthInputValidation.confirmation("abcdefghij", "abcdefghij"))
+    }
 }

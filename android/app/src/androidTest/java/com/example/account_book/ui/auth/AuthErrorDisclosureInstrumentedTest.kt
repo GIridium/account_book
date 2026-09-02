@@ -1,9 +1,13 @@
 package com.example.account_book.ui.auth
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.account_book.network.model.v5.AuthTokenResponseDto
@@ -106,6 +110,68 @@ class AuthErrorDisclosureInstrumentedTest {
         assertEquals(1, fixture.machine.completeAuthenticationCalls)
         assertEquals(1, fixture.machine.databaseOpenCalls)
         assertEquals(USER_ID, fixture.machine.completedOwner)
+    }
+
+    @Test
+    fun unknownAccountAndWrongPasswordResponsesHaveExactlyTheSameUserPresentation() {
+        val notices = listOf("account does not exist", "password did not match").map { internalMessage ->
+            val fixture = AuthUiFixture()
+            fixture.api.loginResponse = Response.error(
+                401,
+                """{"message":"$internalMessage"}""".toErrorResponseBody(),
+            )
+            fixture.viewModel.login(TEST_IDENTIFIER, TEST_PASSWORD)
+            composeRule.waitUntil { fixture.api.loginCalls == 1 && !fixture.viewModel.uiState.value.isSubmitting }
+            fixture.viewModel.uiState.value.notice
+        }
+
+        assertEquals(listOf("账号或密码错误。", "账号或密码错误。"), notices)
+    }
+
+    @Test
+    fun registrationConflictAndRequestFailuresStayPageLevelAndNeverBecomePasswordErrors() {
+        val fixture = AuthUiFixture(initialState = com.example.account_book.auth.Registering)
+        fixture.api.registerResponse = Response.error(
+            409,
+            """{"message":"email already exists"}""".toErrorResponseBody(),
+        )
+        setRoot(fixture.viewModel)
+        fixture.viewModel.register("safe-user", "safe@example.invalid", "1234567890", null)
+        composeRule.waitUntil { fixture.api.registerCalls == 1 && !fixture.viewModel.uiState.value.isSubmitting }
+
+        composeRule.onNodeWithText("当前信息无法使用，请检查后重试。").assertIsDisplayed()
+        composeRule.onAllNodesWithText("email already exists", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("密码至少需要", substring = true).assertCountEquals(0)
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_PASSWORD).assert(
+            SemanticsMatcher.keyNotDefined(SemanticsProperties.Error),
+        )
+
+        fixture.api.registerResponse = Response.error(503, "{}".toErrorResponseBody())
+        fixture.viewModel.register("safe-user", "safe@example.invalid", "1234567890", null)
+        composeRule.waitUntil { fixture.api.registerCalls == 2 && !fixture.viewModel.uiState.value.isSubmitting }
+        assertEquals(
+            "注册结果暂无法确认；如账号符合条件，验证邮件将会发送。",
+            fixture.viewModel.uiState.value.notice,
+        )
+        composeRule.onAllNodesWithText("密码不能超过", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun loginRateLimitAndServerFailureRemainRequestLevelMessages() {
+        val fixture = AuthUiFixture()
+        setRoot(fixture.viewModel)
+
+        fixture.api.loginResponse = Response.error(429, "{}".toErrorResponseBody())
+        fixture.viewModel.login(TEST_IDENTIFIER, TEST_PASSWORD)
+        composeRule.waitUntil { fixture.api.loginCalls == 1 && !fixture.viewModel.uiState.value.isSubmitting }
+        composeRule.onNodeWithText("操作过于频繁，请稍后重试。").assertIsDisplayed()
+        composeRule.onAllNodesWithText("请输入密码。", substring = false).assertCountEquals(0)
+
+        fixture.api.loginResponse = Response.error(503, "{}".toErrorResponseBody())
+        fixture.viewModel.login(TEST_IDENTIFIER, TEST_PASSWORD)
+        composeRule.waitUntil { fixture.api.loginCalls == 2 && !fixture.viewModel.uiState.value.isSubmitting }
+        composeRule.onNodeWithText("服务暂时不可用，请稍后重试。").assertIsDisplayed()
+        composeRule.onAllNodesWithText("密码至少需要", substring = true).assertCountEquals(0)
     }
 
     private fun assertInvalidTokenResponse(accessToken: String, refreshToken: String) {

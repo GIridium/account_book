@@ -99,3 +99,56 @@
 - Health、真机性能、主线程 I/O、秘密扫描、V1～V5、Budget DELETE 最终收敛、A→B 和资源清理证据见 `evidence/final-acceptance.md`。
 - 本节只关闭测试执行状态，不改变 TM-001～TM-070 的需求、层级、预期结果或后续回归义务。
 - 测试矩阵已完成不等于允许公开发布：`LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 仍未解决并继续阻断发布。
+
+## Android 产品体验修复 UX-001～UX-044 验收映射
+
+以下映射对应 2026-09-02 最终测试树。类名和方法名均已在源码中核对并实际执行；一个 UX 可以由不同层级的组合证明共同关闭。
+
+| UX | 实际自动化证明 | 最终结果 |
+| --- | --- | --- |
+| UX-001 | `AuthInputValidationTest#newPasswordUsesUnicodeCodePointsAndExactBoundaries`；`PasswordRecoveryInstrumentedTest#invalidCodeAndPasswordFieldsNeverPublishAResetRequest` | 通过 |
+| UX-002 | `AuthInputValidationTest#newPasswordUsesUnicodeCodePointsAndExactBoundaries`；`PasswordRecoveryInstrumentedTest#invalidCodeAndPasswordFieldsNeverPublishAResetRequest` | 通过 |
+| UX-003 | `AuthInputValidationTest#newPasswordUsesUnicodeCodePointsAndExactBoundaries` | 通过 |
+| UX-004 | `AuthInputValidationTest#confirmationRequiresAValueAndExactPasswordMatch`；`PasswordRecoveryInstrumentedTest#emptyConfirmationHasFieldSemanticsAndNeverPublishesAResetRequest` | 通过 |
+| UX-005 | `PasswordRecoveryInstrumentedTest#acceptedForgotPasswordRequestStaysOnOnePageAndStartsTheResendGate`；`AuthNavigationInstrumentedTest#allAuthRoutesRemainInsideTheAuthenticationRootAndBusinessEntriesStayAbsent` | 通过 |
+| UX-006 | `PasswordRecoveryPolicyTest#acceptedRequestCreatesExactlySixtySecondMonotonicGate`；`PasswordRecoveryInstrumentedTest#acceptedForgotPasswordRequestStaysOnOnePageAndStartsTheResendGate` | 通过 |
+| UX-007 | `PasswordRecoveryInstrumentedTest#validCodeRejectedByServerUsesOnlyTheUnifiedChallengeMessage` | 通过 |
+| UX-008 | `AuthExperienceMockWebServerTest#forgotPasswordKeepsServerFailureOpaqueAndDoesNotInferRetryFromTheBody`、`#truncatedAcceptedResponseFailsInsteadOfPublishingAParsedResult`、`#networkFailureIsObservableAndCannotBecomeAnAcceptedResponse`；`PasswordRecoveryInstrumentedTest#serverAndTransportFailuresStayPageLevelAndNeverStartAResendGate` | 通过 |
+| UX-009 | `AuthSensitiveStateInstrumentedTest#recoveryEmailMayRestoreButCodeAndPasswordsNeverDo`；`AuthNavigationInstrumentedTest#passwordAndVerificationCodeClearOnStateRestorationWhileOrdinaryEmailSurvives` | 通过 |
+| UX-010 | `EndToEndDeviceTest#realBackendRegistrationRefreshDatabaseGateAndBusinessCrud`，由 `Task25DeviceBackendHarnessTest` 显式执行 | 通过 |
+| UX-011 | `SyncPresentationPolicyTest#normalAndQueuedStatesStayQuietWhileDeleteAndConflictAreSpecial`；`ProductBusinessFlowsInstrumentedTest#finalTransactionRouteUsesRealStateAndHidesPendingDeletes`、`#budgetRouteShowsExactOverviewAndHidesPendingDeletes` | 通过 |
+| UX-012 | `SyncPresentationPolicyTest#normalAndQueuedStatesStayQuietWhileDeleteAndConflictAreSpecial`；`ProductBusinessFlowsInstrumentedTest#finalTransactionRouteUsesRealStateAndHidesPendingDeletes` | 通过 |
+| UX-013 | `SyncStatusUiTest#idleHasNoPermanentOnlineMessageAndOfflineHasTextSemantics`；`SyncPresentationPolicyTest#normalAndQueuedStatesStayQuietWhileDeleteAndConflictAreSpecial` | 通过 |
+| UX-014 | `SyncStatusUiTest#realStatesUseAccessibleTextAndConflictOffersEntry`、`#persistedFailureRemainsVisibleWhenIssueScreenIsRecreated`；`ProductBusinessFlowsInstrumentedTest#conflictIsDiscoverableWithoutExposingQueuedTechnicalStates` | 通过 |
+| UX-015 | `SyncUiStateTest#persistentConflictOverridesSuccessAndRevocationClearsPriorUserState`；`SyncStatusUiTest#persistedFailureRemainsVisibleWhenIssueScreenIsRecreated` | 通过 |
+| UX-016 | `SyncUiStateTest#syncingExistsOnlyDuringRealCycleAndSuccessEventIsNotReplayed`、`#unchangedCompleteSnapshotIsQuietAndEmitsNoCompletedEvent`、`#authenticationRecoveryWithoutCompletedBusinessSyncIsNeverSuccess` | 通过 |
+| UX-017 | `AuthNavigationInstrumentedTest#allAuthRoutesRemainInsideTheAuthenticationRootAndBusinessEntriesStayAbsent`、`#lockedOfflineIsNotLoginAndKeepsExplicitOfflineActionsReachable` | 通过 |
+| UX-018 | `AuthDatabaseGateInstrumentedTest#matchingAuthenticationAloneOpensOneTestDatabaseAndAccountSwitchRevokesStaleHandle`；`ProductNavigationInstrumentedTest#productNavigationHasExactlyFourApprovedDestinations` | 通过 |
+| UX-019 | `DualAccountIsolationTest#switchSeparatesDatabaseRepositoryOutboxConflictAndSyncState`；`SyncUiStateTest#revokePreventsDelayedSuccessRestorationFromPublishingPersistentState` | 通过 |
+| UX-020 | `TransactionRepositoryInstrumentedTest#createUpdateReadPreserveIdsVersionAndCanonicalOutboxOrder`、`#entityAndOutboxFailuresRollbackBothDirections`；`BudgetRepositoryInstrumentedTest#budgetAndTransactionShareAtomicMonotonicOutboxAndStaleFails`、`#entityAndOutboxFailuresRollbackTogether` | 通过 |
+| UX-021 | `ProductExperienceSourcePolicyTest#productEntrypointCannotReachLegacyOrUnapprovedFeatures`；`LegacyPersistenceSourceBanTest#plannedLegacyPersistenceAndNetworkSourcesAreAbsent`；`MoneyTypeBanTest#authoritativeBusinessSourcesContainNoFloatOrDoubleMoney` | 通过 |
+| UX-022 | `ProductNavigationInstrumentedTest#productNavigationHasExactlyFourApprovedDestinations`；`ProductBusinessFlowsInstrumentedTest#finalTransactionRouteUsesRealStateAndHidesPendingDeletes`、`#budgetRouteShowsExactOverviewAndHidesPendingDeletes`；`ProductExperienceAccessibilityInstrumentedTest#fourProductDestinationsAreReadableClickableAndMeetMinimumTargetSize` | 通过 |
+| UX-023 | `ProductExperienceSourcePolicyTest#userVisibleProductStringsContainNoEngineeringTerms`；`ProductExperienceAccessibilityInstrumentedTest#fieldErrorsAreAttachedToTheirFieldsAndClearAfterValidEditing` | 通过 |
+| UX-024 | `LogoutAndDeletionUiTest#ordinaryLogoutHasOnlyTheProductTitleExplanationAndTwoActions` | 通过 |
+| UX-025 | `LogoutAndDeletionUiTest#deletionRequiresSecondExplicitConfirmationAndStatesServerIsPreserved`；`LocalDataDeletionInstrumentedTest#deletesOnlyCurrentTestUserDatabaseSidecarsAndWrappedKey` | 通过 |
+| UX-026 | `EndToEndDeviceTest#realBackendRegistrationRefreshDatabaseGateAndBusinessCrud`；`LogoutAndDeletionUiTest#offlineDialogOffersExactlyLockLocalOnlyAndCancelWithWarning`；完整认证 instrumentation 回归 | 通过 |
+| UX-027 | `SecretLoggingPolicyTest#completeProductionKotlinTreeUsesOnlyTypedSafeDiagnosticLogger`、`#productionApplicationDisablesSqlCipherLoggingBeforeAnyOtherInitialization`；`ManifestSecurityPolicyTest#mergedAndPackagedManifestsAreFailClosed`、`#compiledNetworkConfigurationAllowsOnlyDebugLoopbackCleartext` | 通过 |
+| UX-028 | `AuthInputValidationTest#verificationCodeAcceptsExactlySixAsciiDigits`；`PasswordRecoveryInstrumentedTest#invalidCodeAndPasswordFieldsNeverPublishAResetRequest` | 通过 |
+| UX-029 | `PasswordRecoveryInstrumentedTest#invalidCodeAndPasswordFieldsNeverPublishAResetRequest`、`#validCodeRejectedByServerUsesOnlyTheUnifiedChallengeMessage` | 通过 |
+| UX-030 | `AuthInputValidationTest#newPasswordUsesUnicodeCodePointsAndExactBoundaries`；`AuthFieldValidationInstrumentedTest#registrationUsesCodePointBoundsAndClearsAnExpiredFieldError` | 通过 |
+| UX-031 | `AuthInputValidationTest#newPasswordUsesUnicodeCodePointsAndExactBoundaries` | 通过 |
+| UX-032 | `AuthInputValidationTest#emptyPasswordsHaveAStableFieldError`、`#newPasswordUsesUnicodeCodePointsAndExactBoundaries`；`AuthFieldValidationInstrumentedTest#registrationUsesCodePointBoundsAndClearsAnExpiredFieldError`；`PasswordRecoveryInstrumentedTest#invalidCodeAndPasswordFieldsNeverPublishAResetRequest` | 通过 |
+| UX-033 | `AuthInputValidationTest#confirmationRequiresAValueAndExactPasswordMatch`；`PasswordRecoveryInstrumentedTest#emptyConfirmationHasFieldSemanticsAndNeverPublishesAResetRequest`、`#invalidCodeAndPasswordFieldsNeverPublishAResetRequest` | 通过 |
+| UX-034 | `AuthFieldValidationInstrumentedTest#loginShowsFieldErrorsAndAllowsANonEmptyHistoricalShortPassword` | 通过 |
+| UX-035 | `AuthViewModelValidationTest#loginAllowsNonEmptyHistoricalShortPasswords`；`AuthFieldValidationInstrumentedTest#loginShowsFieldErrorsAndAllowsANonEmptyHistoricalShortPassword` | 通过 |
+| UX-036 | `AuthErrorDisclosureInstrumentedTest#unknownAccountAndWrongPasswordResponsesHaveExactlyTheSameUserPresentation` | 通过 |
+| UX-037 | `AuthFieldValidationInstrumentedTest#loginShowsFieldErrorsAndAllowsANonEmptyHistoricalShortPassword`；`PasswordRecoveryInstrumentedTest#emptyConfirmationHasFieldSemanticsAndNeverPublishesAResetRequest`；`ProductExperienceAccessibilityInstrumentedTest#fieldErrorsAreAttachedToTheirFieldsAndClearAfterValidEditing` | 通过 |
+| UX-038 | `AuthFieldValidationInstrumentedTest#registrationUsesCodePointBoundsAndClearsAnExpiredFieldError`；`ProductExperienceAccessibilityInstrumentedTest#fieldErrorsAreAttachedToTheirFieldsAndClearAfterValidEditing` | 通过 |
+| UX-039 | `AuthErrorDisclosureInstrumentedTest#registrationConflictAndRequestFailuresStayPageLevelAndNeverBecomePasswordErrors` | 通过 |
+| UX-040 | `AuthSensitiveStateInstrumentedTest#recoveryEmailMayRestoreButCodeAndPasswordsNeverDo`；`SecretLoggingPolicyTest#completeProductionKotlinTreeUsesOnlyTypedSafeDiagnosticLogger`；最终敏感输出扫描 | 通过 |
+| UX-041 | `PasswordRecoveryPolicyTest#strictRetryAfterExtendsButNeverShortensTheClientGate`、`#serverWaitAndSuccessfulClientWaitRemainIndependentAndUseTheLaterDeadline`、`#messageRoundsUpAndUsesMinutesAndSeconds`；`PasswordRecoveryInstrumentedTest#legalRetryAfterUsesServerCountdownAndSuppressesAdditionalRequests` | 通过 |
+| UX-042 | `PasswordRecoveryPolicyTest#invalidRetryAfterNeverCrashesOrCreatesAnUnboundedWait`、`#malformedRateLimitDoesNotCreateOrResetTheSuccessfulRequestGate`；`AuthExperienceMockWebServerTest#forgotPasswordKeepsRetryAfterInTheHeaderAndUsesTheExistingEndpoint` | 通过 |
+| UX-043 | `PasswordRecoveryInstrumentedTest#acceptedForgotPasswordRequestStaysOnOnePageAndStartsTheResendGate`、`#legalRetryAfterUsesServerCountdownAndSuppressesAdditionalRequests`；`PasswordRecoveryPolicyTest#malformedRateLimitDoesNotCreateOrResetTheSuccessfulRequestGate` | 通过 |
+| UX-044 | `AuthErrorDisclosureInstrumentedTest#loginRateLimitAndServerFailureRemainRequestLevelMessages`、`#registrationConflictAndRequestFailuresStayPageLevelAndNeverBecomePasswordErrors`；`PasswordRecoveryInstrumentedTest#serverAndTransportFailuresStayPageLevelAndNeverStartAResendGate` | 通过 |
+
+最终执行：Android JVM 173/173；完整 instrumentation 在模拟器与真机各 109 项，均 0 failures/errors、6 个真实后端条件 skipped；随后 `Task25DeviceBackendHarnessTest` 1/1、0 skipped 显式覆盖这些条件流程。UX 编号连续性和映射数量为 44/44。

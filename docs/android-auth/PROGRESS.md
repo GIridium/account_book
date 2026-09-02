@@ -474,3 +474,15 @@
 - 机器证据：`docs/android-auth/evidence/reports/backend-round-2.json` 与 `device-e2e.json` 保存执行 SHA、命令、UTC 时间、exit code、汇总、testcase 状态及原始 JUnit XML SHA-256；不保存系统输出正文或秘密。
 - 冻结：Room schema version 1、V1～V5 migration、后端生产代码和 Stable 均零变化。`LEGACY_ANDROID_DATABASE_DISPOSITION` 与 `LEGACY_DEFAULT_USER_REMOVAL` 仍未解决并阻断公开发布。
 - 未 push、merge、rebase 或 amend；不得自行快进 `feature/android-auth`。
+
+## 2026-09-02 — Android 产品界面与认证体验修复 Task 01～09
+
+- 固定实施基线：`099130d205101e558ec04bcee28687d95009880b`，权威设计 `46fed692f0e3311c5cfd8eb3f5e0a6d5026f143a`；Task 01 基线后连续完成 Task 02～09。
+- 产品结果：登录、注册和找回密码采用字段级错误；找回密码合并为单页，严格验证码、新密码、确认密码及 202/429 单调倒计时；业务根恢复首页、账目、预算、我的四页且只连接当前用户的新数据栈。
+- 同步展示：正常在线和正常 Outbox 排队保持安静，离线只显示统一横幅；真实失败与冲突可处理，`SYNCED` 不显示状态，`PENDING_DELETE` 不作为正常可编辑条目。
+- Task 09 补强：用户授权扩展五个既有认证体验测试文件，新增 7 项 JVM 与 7 项 instrumentation 方法；定向 JVM 14/14，定向 instrumentation 在模拟器和真机各 14/14。两次中间红灯均为测试对滚动可见性和既有注册 5xx 安全文案的预期不精确，修正测试断言后转绿；没有发现或修改生产缺陷。
+- 最终 Android：完整 JVM 173/173；完整 instrumentation 在 Pixel_9_Pro_XL（API 35、x86_64）与 TGR-W10（API 31、arm64-v8a）各 109 项，均 0 failures/errors、6 skipped。skipped 均为显式后端条件门禁，随后真实 `Task25DeviceBackendHarnessTest` 1/1、0 skipped、38.003 秒通过。
+- harness 覆盖真实 Fake 邮件认证、密码重置、旧密码失效、新密码登录、双设备业务与同步流程；用户授权将旧冷启动标题断言从“个人账本”精确改为当前正式首屏“首页”，没有修改其他后端测试逻辑。
+- 清理与冻结：`postgres-test` healthy，临时 schema 0，V1～V5 各一条成功记录且失败记录 0；两台设备 ADB reverse、测试数据库和 no-backup 测试文件均为 0，8080 无监听；敏感输出扫描通过。
+- 受保护范围：Room schema、V1～V5 migration、后端生产代码、Gradle、Manifest、依赖、资源和 `compose.yaml` 零变化；实施增量无 merge commit。两个 Legacy 发布门禁继续开放，不代表允许公开发布。
+- Task 09 提交为本记录所在提交；未 push、merge、rebase 或 amend 既有提交。

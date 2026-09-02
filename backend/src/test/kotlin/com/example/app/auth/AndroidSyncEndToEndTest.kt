@@ -299,7 +299,7 @@ class Task25DeviceBackendHarnessTest {
             if (
                 hierarchy.exitCode == 0 &&
                 hierarchy.output.contains("package=\"$CUTOVER_PACKAGE\"") &&
-                hierarchy.output.contains("text=\"个人账本\"")
+                hierarchy.output.contains("text=\"首页\"")
             ) {
                 return
             }
