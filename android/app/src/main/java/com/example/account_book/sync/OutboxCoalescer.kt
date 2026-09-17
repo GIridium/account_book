@@ -51,10 +51,22 @@ internal class OutboxCoalescer(
             return OutboxDeleteMerge.CollapseLocalCreate
         }
 
-        val update = entityOperations.lastOrNull()?.takeIf {
-            currentState == UserSyncState.PENDING_UPDATE &&
-                it.operationType == SyncOperationType.UPDATE &&
-                it.isMutableBeforeAttempt()
+        val update = entityOperations.lastOrNull()?.takeIf { candidate ->
+            val followsFrozenCreate = currentState == UserSyncState.PENDING_CREATE &&
+                entityOperations.size == 2 &&
+                entityOperations.first().let { predecessor ->
+                    predecessor.operationType == SyncOperationType.CREATE &&
+                        predecessor.attemptState == SyncAttemptState.MAY_HAVE_BEEN_SENT &&
+                        predecessor.status in setOf(
+                            SyncOperationStatus.PENDING,
+                            SyncOperationStatus.RETRYABLE_FAILURE,
+                        ) &&
+                        predecessor.sequence < candidate.sequence &&
+                        predecessor.expectedVersion == candidate.expectedVersion
+                }
+            (currentState == UserSyncState.PENDING_UPDATE || followsFrozenCreate) &&
+                candidate.operationType == SyncOperationType.UPDATE &&
+                candidate.isMutableBeforeAttempt()
         }
         if (update != null) {
             val mutationId = mutationIdFactory()

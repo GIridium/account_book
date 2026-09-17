@@ -88,10 +88,13 @@ internal class SyncCoordinator(
                     val shouldPublish = synchronized(publicationGuard) {
                         if (!acceptingEvents || active !== flight) return
                         active = null
-                        flight.completeExceptionally(failure)
                         true
                     }
-                    if (shouldPublish) publishFailureLocked(failure)
+                    try {
+                        if (shouldPublish) publishFailureLocked(failure)
+                    } finally {
+                        flight.completeExceptionally(failure)
+                    }
                 }
                 return
             }
@@ -109,13 +112,27 @@ internal class SyncCoordinator(
                             false
                         }
                     } else {
-                        active = null
-                        flight.complete(result)
                         shouldPublish = online
                         false
                     }
                 }
-                if (shouldPublish) publishResultLocked(result)
+                if (!repeat) {
+                    try {
+                        if (shouldPublish) publishResultLocked(result)
+                        synchronized(publicationGuard) {
+                            if (acceptingEvents && active === flight) {
+                                result.finalState = mutableState.value
+                                active = null
+                                flight.complete(result)
+                            }
+                        }
+                    } catch (failure: Throwable) {
+                        synchronized(publicationGuard) {
+                            if (active === flight) active = null
+                            flight.completeExceptionally(failure)
+                        }
+                    }
+                }
                 repeat
             }
             if (!shouldRepeat) return
@@ -207,8 +224,9 @@ internal class SyncCoordinator(
                 launchReauthentication(generation)
             }
         } else {
-            val next = if (online) persistentState().takeUnless { it === SyncUiState.Idle }
-                ?: SyncUiState.Failed else SyncUiState.Offline
+            val persisted = persistentSummary()
+            val next = if (online) persistentState(persisted).takeUnless { it === SyncUiState.Idle }
+                ?: SyncUiState.Failed(persisted.retryableOrPermanentFailures > 0) else SyncUiState.Offline
             publishIfCurrent(generation) { mutableState.value = next }
         }
     }
@@ -256,11 +274,12 @@ internal class SyncCoordinator(
         }
     }
 
-    private suspend fun persistentState(): SyncUiState {
-        val persisted = persistentSummary()
+    private suspend fun persistentState(): SyncUiState = persistentState(persistentSummary())
+
+    private fun persistentState(persisted: PersistentSyncSummary): SyncUiState {
         return when {
             persisted.unresolvedConflicts > 0 -> SyncUiState.Conflict(persisted.unresolvedConflicts)
-            persisted.retryableOrPermanentFailures > 0 -> SyncUiState.Failed
+            persisted.retryableOrPermanentFailures > 0 -> SyncUiState.Failed(true)
             else -> SyncUiState.Idle
         }
     }
@@ -272,12 +291,14 @@ internal class SyncCoordinator(
         val transactionComplete = result.pull.transactions is PullEntityResult.Completed
         val budgetComplete = result.pull.budgets is PullEntityResult.Completed
         val pullFailures = listOf(result.pull.transactions, result.pull.budgets).count { it is PullEntityResult.Failed }
-        val pushFailures = result.push.retryableFailures + result.push.permanentFailures
+        val pushFailures = result.push.retryableFailures + result.push.permanentFailures +
+            if (result.push.failureCategories.isEmpty()) 0 else 1
+        val hasPersistentIssue = persisted.retryableOrPermanentFailures > 0
         if ((transactionComplete || budgetComplete || result.push.completed > 0) && (pullFailures > 0 || pushFailures > 0)) {
-            return SyncUiState.PartialFailure
+            return SyncUiState.PartialFailure(hasPersistentIssue)
         }
         if (pullFailures > 0 || pushFailures > 0 || persisted.retryableOrPermanentFailures > 0) {
-            return SyncUiState.Failed
+            return SyncUiState.Failed(hasPersistentIssue)
         }
         return if (transactionComplete && budgetComplete) SyncUiState.Success else SyncUiState.Idle
     }
@@ -310,5 +331,18 @@ internal class SyncCycleResult(
     val push: PushBatchResult,
     val pull: PullBatchResult,
 ) {
+    var finalState: SyncUiState = SyncUiState.Idle
+        internal set
     override fun toString(): String = "SyncCycleResult(redacted)"
+}
+
+internal class SyncRefreshFailure(val category: String) : Exception()
+
+internal fun refreshFailureMessage(state: SyncUiState, categories: Set<String> = emptySet()): String? = when {
+    state === SyncUiState.Offline -> "当前无网络，联网后将自动同步。"
+    state === SyncUiState.ReauthenticationRequired || "AUTHENTICATION_REQUIRED" in categories -> "请重新登录后同步。"
+    state is SyncUiState.Conflict -> "部分修改存在冲突，请前往“数据更新问题”处理。"
+    categories.any { it in setOf("TRANSPORT_FAILURE", "SERVICE_FAILURE", "SERVER_FAILURE", "RATE_LIMITED") } -> "暂时无法连接服务，请稍后下拉重试。"
+    state === SyncUiState.Success && categories.isEmpty() -> null
+    else -> "刷新未完成，请稍后重试。"
 }

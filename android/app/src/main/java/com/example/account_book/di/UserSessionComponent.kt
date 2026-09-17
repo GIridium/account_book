@@ -4,6 +4,7 @@ import com.example.account_book.data.user.UserDatabaseHandle
 import com.example.account_book.data.user.TransactionRepository
 import com.example.account_book.data.user.BudgetRepository
 import com.example.account_book.data.user.CategoryRepository
+import com.example.account_book.data.user.CategoryRefreshState
 import com.example.account_book.network.api.BusinessApi
 import com.example.account_book.data.user.ConflictResolutionStatus
 import com.example.account_book.data.user.SyncOperationStatus
@@ -29,6 +30,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlin.random.Random
 
 internal class UserSessionComponent(
@@ -79,6 +81,11 @@ internal class UserSessionComponent(
     ): PersonalBookRuntime = synchronized(lock) {
         databaseHandle()
         runtime ?: run {
+            val categoryRepository = categories ?: CategoryRepository(
+                this,
+                businessApi,
+                { currentAuthentication()?.canonicalUserId },
+            ).also { categories = it }
             val dispatcher = OutboxDispatcher(
                 this,
                 RetryPolicy(1_000L, 60_000L, 100) { Random.nextInt(0, 1_001) },
@@ -105,7 +112,19 @@ internal class UserSessionComponent(
             lateinit var coordinator: SyncCoordinator
             coordinator = SyncCoordinator(
                 pullTask = PullTask { pull.pullCompleteSnapshots() },
-                pushTask = PushTask { push.pushAvailable() },
+                pushTask = PushTask {
+                    val catalog = categoryRepository.refresh()
+                    if (catalog.state == CategoryRefreshState.UNAVAILABLE) {
+                        throw com.example.account_book.sync.SyncRefreshFailure(catalog.failureCategory ?: "CATALOG_REJECTED")
+                    }
+                    val result = push.pushAvailable()
+                    com.example.account_book.sync.PushBatchResult(
+                        result.completed, result.conflicts, result.retryableFailures, result.permanentFailures,
+                        result.failureCategories + if (catalog.state == CategoryRefreshState.FRESH) emptySet()
+                            else setOf(catalog.failureCategory ?: "CATALOG_REJECTED"),
+                        categoryState = catalog.state,
+                    )
+                },
                 persistentSummary = {
                     val database = databaseHandle().database()
                     val unresolved = database.conflicts().findByBook("personal")
@@ -127,11 +146,7 @@ internal class UserSessionComponent(
                 canonicalUserId,
                 transactionRepository(),
                 budgets ?: BudgetRepository(this).also { budgets = it },
-                categories ?: CategoryRepository(
-                    this,
-                    businessApi,
-                    { currentAuthentication()?.canonicalUserId },
-                ).also { categories = it },
+                categoryRepository,
                 PersonalSyncRuntime(coordinator, conflicts, scope),
             )
         }.also { runtime = it }
@@ -188,6 +203,27 @@ internal class PersonalSyncRuntime internal constructor(
 
     fun request(source: SyncTrigger) {
         scope.launch { runCatching { coordinator.synchronize(source) } }
+    }
+
+    // The component owns the flight; cancellation of a screen must not cancel its leader.
+    suspend fun refresh(): Pair<CategoryRefreshState?, String?> = scope.asyncRefresh().await()
+
+    private fun CoroutineScope.asyncRefresh() = async {
+        try {
+            val result = coordinator.synchronize(SyncTrigger.MANUAL_REFRESH)
+            val categories = result.push.failureCategories + listOf(result.pull.transactions, result.pull.budgets)
+                .filterIsInstance<com.example.account_book.sync.PullEntityResult.Failed>().map { it.safeCategory }
+            result.push.categoryState to com.example.account_book.sync.refreshFailureMessage(result.finalState, categories)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val categories = (failure as? com.example.account_book.sync.SyncRefreshFailure)?.let { setOf(it.category) } ?: emptySet()
+            val failedState = state.value.let {
+                if (it === SyncUiState.Success || it === SyncUiState.Idle || it === SyncUiState.Syncing) SyncUiState.Failed(false) else it
+            }
+            val categoryState = if (failure is com.example.account_book.sync.SyncRefreshFailure) CategoryRefreshState.UNAVAILABLE else null
+            categoryState to com.example.account_book.sync.refreshFailureMessage(failedState, categories)
+        }
     }
 
     fun networkChanged(online: Boolean) {

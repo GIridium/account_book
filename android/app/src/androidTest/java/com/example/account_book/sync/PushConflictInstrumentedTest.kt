@@ -4,7 +4,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.account_book.data.user.BudgetRepository
 import com.example.account_book.data.user.CategoryType
+import com.example.account_book.data.user.ConflictResolutionStatus
+import com.example.account_book.data.user.ConflictType
+import com.example.account_book.data.user.SyncAttemptState
+import com.example.account_book.data.user.SyncEntityType
 import com.example.account_book.data.user.SyncOperationStatus
+import com.example.account_book.data.user.SyncOperationType
 import com.example.account_book.data.user.TransactionRepository
 import com.example.account_book.data.user.UserDatabase
 import com.example.account_book.data.user.UserDatabaseHandle
@@ -12,6 +17,8 @@ import com.example.account_book.data.user.UserDatabaseInstrumentationRuntime
 import com.example.account_book.data.user.UserDatabaseManager
 import com.example.account_book.data.user.UserSyncState
 import com.example.account_book.data.user.entity.CategoryEntity
+import com.example.account_book.data.user.entity.ConflictEntity
+import com.example.account_book.data.user.entity.SyncOperationEntity
 import com.example.account_book.di.UserSessionComponent
 import com.example.account_book.domain.budget.BudgetDraft
 import com.example.account_book.domain.money.MoneyCents
@@ -80,6 +87,159 @@ class PushConflictInstrumentedTest {
         assertFalse(context.getDatabasePath(LEGACY_DATABASE).exists())
         assertEquals(emptyList<String>(), taskResources())
         assertEquals(emptyList<String>(), taskAliases())
+    }
+
+    @Test
+    fun interruptedFrozenCreateResumesBeforeItsQueuedEdit() = runBlocking {
+        val fixture = fixture(USER_A, ids(701, 702, 703, 704, 705, 706))
+        val created = fixture.transactions.create(draft("1.00"))
+        val dispatcher = OutboxDispatcher(fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
+        val frozen = requireNotNull(dispatcher.freezeNextReady(0L))
+        fixture.transactions.update(created.localId, 0L, change("2.00"))
+        val api = FakeBusinessApi().apply { updateClientTransactionId = created.clientTransactionId }
+        val result = engine(fixture, api).pushAvailable()
+        assertEquals(2, result.completed)
+        assertEquals(listOf(frozen.mutationId), api.createMutations)
+        assertEquals(listOf(1L), api.updateVersions)
+        val stored = requireNotNull(fixture.database.transactions().findByLocalId(created.localId))
+        assertEquals(200L, stored.amountCents)
+        assertEquals(2L, stored.serverVersion)
+        assertEquals(UserSyncState.SYNCED, stored.syncState)
+        assertTrue(fixture.database.syncOperations().findAllBySequence().isEmpty())
+    }
+
+    @Test
+    fun interruptedFrozenCreatePreparesAndCompletesItsQueuedDelete() = runBlocking {
+        val fixture = fixture(USER_V, ids(710, 711, 712, 713, 714, 715, 716))
+        val created = fixture.transactions.create(draft("3.00"))
+        val dispatcher = OutboxDispatcher(fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
+        val frozenCreate = requireNotNull(dispatcher.freezeNextReady(0L))
+        fixture.transactions.update(created.localId, 0L, change("4.00"))
+        fixture.transactions.delete(created.localId, 0L)
+        val queued = fixture.database.syncOperations().findAllBySequence()
+        assertEquals(2, queued.size)
+        val queuedDelete = queued.last()
+        assertEquals(com.example.account_book.data.user.SyncOperationType.DELETE, queuedDelete.operationType)
+        val api = FakeBusinessApi()
+
+        val result = engine(fixture, api).pushAvailable()
+
+        assertEquals(2, result.completed)
+        assertEquals(listOf(frozenCreate.mutationId), api.createMutations)
+        assertEquals(listOf(queuedDelete.mutationId), api.transactionDeleteMutations)
+        assertEquals(listOf(41L), api.transactionDeletes)
+        assertEquals(listOf(1L), api.transactionDeleteVersions)
+        assertNull(fixture.database.transactions().findByLocalId(created.localId))
+        assertTrue(fixture.database.syncOperations().findAllBySequence().isEmpty())
+    }
+
+    @Test
+    fun legacyFrozenCreateUpdateDeleteNormalizesAndCompletesOriginalCreateAndDelete() = runBlocking {
+        val chain = legacyCreateUpdateDeleteChain(USER_W, 720)
+        val before = chain.fixture.database.syncOperations().findAllBySequence()
+        assertEquals(listOf(chain.create, chain.update, chain.delete), before)
+        val dispatcher = OutboxDispatcher(chain.fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
+        dispatcher.recoverInterruptedAttempts(1_000L)
+        val normalized = chain.fixture.database.syncOperations().findAllBySequence()
+        assertEquals(
+            chain.create.copy(
+                status = SyncOperationStatus.RETRYABLE_FAILURE,
+                nextAttemptAt = 1_000L,
+                safeErrorCategory = "INTERRUPTED_ATTEMPT",
+            ),
+            normalized.first(),
+        )
+        assertEquals(chain.delete, normalized.last())
+        assertNull(chain.fixture.database.syncOperations().findByOperationId(chain.update.operationId))
+        val api = FakeBusinessApi()
+
+        val result = engine(chain.fixture, api).pushAvailable()
+
+        assertEquals(2, result.completed)
+        assertEquals(listOf(chain.create.mutationId), api.createMutations)
+        assertEquals(emptyList<Long>(), api.updateVersions)
+        assertEquals(listOf(chain.delete.mutationId), api.transactionDeleteMutations)
+        assertEquals(listOf(41L), api.transactionDeletes)
+        assertEquals(listOf(1L), api.transactionDeleteVersions)
+        assertNull(chain.fixture.database.transactions().findByLocalId(chain.localId))
+        assertEquals(emptyList<SyncOperationEntity>(), chain.fixture.database.syncOperations().findAllBySequence())
+    }
+
+    @Test
+    fun invalidLegacyCreateChainsFailWithoutNormalization() = runBlocking {
+        val cases = listOf(
+            InvalidLegacyCase(USER_X, 740, "MIDDLE_ALREADY_SENT") { chain ->
+                chain.fixture.database.syncOperations().update(
+                    chain.update.copy(attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT),
+                )
+            },
+            InvalidLegacyCase(USER_Y, 760, "LATEST_MUTATION_MISMATCH") { chain ->
+                val entity = requireNotNull(chain.fixture.database.transactions().findByLocalId(chain.localId))
+                chain.fixture.database.transactions().update(entity.copy(lastMutationId = uuid(769)))
+            },
+            InvalidLegacyCase(USER_Z, 780, "EXTRA_FOURTH_OPERATION") { chain ->
+                chain.fixture.database.syncOperations().insert(
+                    chain.update.copy(
+                        sequence = 0,
+                        operationId = uuid(788),
+                        mutationId = uuid(789),
+                    ),
+                )
+            },
+            InvalidLegacyCase(USER_AA, 800, "DELETE_IDENTITY_MISMATCH") { chain ->
+                chain.fixture.database.syncOperations().update(
+                    chain.delete.copy(
+                        entityLocalId = uuid(809).toString(),
+                    ),
+                )
+            },
+        )
+
+        cases.forEach { case ->
+            val chain = legacyCreateUpdateDeleteChain(case.userId, case.base)
+            case.mutate(chain)
+            val operationsBefore = chain.fixture.database.syncOperations().findAllBySequence()
+            val entityBefore = chain.fixture.database.transactions().findByLocalId(chain.localId)
+            val dispatcher = OutboxDispatcher(chain.fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
+
+            val failure = runCatching { dispatcher.recoverInterruptedAttempts(1_000L) }.exceptionOrNull()
+
+            assertEquals(case.name, "LEGACY_CREATE_CHAIN_INVALID", failure?.message)
+            assertEquals(case.name, operationsBefore, chain.fixture.database.syncOperations().findAllBySequence())
+            assertEquals(case.name, entityBefore, chain.fixture.database.transactions().findByLocalId(chain.localId))
+        }
+    }
+
+    @Test
+    fun legacyCreateChainNormalizationFailureRollsBackDeleteAndRecoveryMetadata() = runBlocking {
+        val chain = legacyCreateUpdateDeleteChain(USER_AB, 820)
+        val database = chain.fixture.database
+        database.conflicts().insert(
+            ConflictEntity(
+                conflictId = uuid(829),
+                bookKey = PERSONAL,
+                entityType = SyncEntityType.TRANSACTION,
+                entityLocalId = chain.localId.toString(),
+                operationId = chain.update.operationId,
+                conflictType = ConflictType.VERSION_CONFLICT,
+                localState = chain.update.normalizedTargetState,
+                remoteState = null,
+                serverVersion = null,
+                resolutionStatus = ConflictResolutionStatus.RESOLVED_ACCEPT_REMOTE,
+                createdAt = 1L,
+                updatedAt = 1L,
+            ),
+        )
+        val operationsBefore = database.syncOperations().findAllBySequence()
+        val entityBefore = database.transactions().findByLocalId(chain.localId)
+        val dispatcher = OutboxDispatcher(chain.fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
+
+        val failure = runCatching { dispatcher.recoverInterruptedAttempts(1_000L) }
+
+        assertTrue(failure.isFailure)
+        assertEquals(operationsBefore, database.syncOperations().findAllBySequence())
+        assertEquals(entityBefore, database.transactions().findByLocalId(chain.localId))
+        assertNotNull(database.conflicts().findByOperationId(chain.update.operationId))
     }
 
     @Test
@@ -449,6 +609,51 @@ class PushConflictInstrumentedTest {
         assertEquals(emptyList<Any>(), databaseB.syncOperations().findAllBySequence())
     }
 
+    private suspend fun legacyCreateUpdateDeleteChain(userId: String, base: Int): LegacyCreateChain {
+        val fixture = fixture(
+            userId,
+            ids(base, base + 1, base + 2, base + 3, base + 4, base + 5),
+        )
+        val created = fixture.transactions.create(draft("3.00"))
+        val dispatcher = OutboxDispatcher(fixture.component, RetryPolicy(10L, 10L, 0) { 500 })
+        val frozenCreate = requireNotNull(dispatcher.freezeNextReady(0L))
+        fixture.transactions.update(created.localId, 0L, change("4.00"))
+        val queuedUpdate = fixture.database.syncOperations().findAllBySequence().last()
+        val updatedEntity = requireNotNull(fixture.database.transactions().findByLocalId(created.localId))
+        val delete = SyncOperationEntity(
+            operationId = uuid(base + 6),
+            entityType = SyncEntityType.TRANSACTION,
+            entityLocalId = created.localId.toString(),
+            knownRemoteId = null,
+            bookKey = PERSONAL,
+            categoryCode = updatedEntity.categoryCode,
+            operationType = SyncOperationType.DELETE,
+            mutationId = uuid(base + 7),
+            expectedVersion = 0L,
+            normalizedTargetState = NormalizedTransactionTarget.delete(updatedEntity, confirmedSynced = false),
+            attemptState = SyncAttemptState.NEVER_ATTEMPTED,
+            status = SyncOperationStatus.PENDING,
+            retryCount = 0,
+            nextAttemptAt = null,
+            lastErrorCategory = null,
+            safeErrorCategory = null,
+            deleteWasConfirmedSynced = false,
+            deleteRemoteIdEvidence = null,
+        )
+        val deleteSequence = fixture.database.syncOperations().insert(delete)
+        check(deleteSequence > queuedUpdate.sequence)
+        val storedDelete = delete.copy(sequence = deleteSequence)
+        check(
+            fixture.database.transactions().update(
+                updatedEntity.copy(
+                    lastMutationId = storedDelete.mutationId,
+                    syncState = UserSyncState.PENDING_DELETE,
+                ),
+            ) == 1,
+        )
+        return LegacyCreateChain(fixture, created.localId, frozenCreate, queuedUpdate, storedDelete)
+    }
+
     private suspend fun fixture(userId: String, uuidFactory: () -> UUID): Fixture {
         val taskRuntime = runtime ?: UserDatabaseManager.createForInstrumentation(context, INSTALLATION_ID).also { runtime = it }
         users += userId
@@ -545,6 +750,21 @@ class PushConflictInstrumentedTest {
         var authentication = PullAuthenticationState(userId, 1L)
     }
 
+    private class LegacyCreateChain(
+        val fixture: Fixture,
+        val localId: UUID,
+        val create: SyncOperationEntity,
+        val update: SyncOperationEntity,
+        val delete: SyncOperationEntity,
+    )
+
+    private class InvalidLegacyCase(
+        val userId: String,
+        val base: Int,
+        val name: String,
+        val mutate: suspend (LegacyCreateChain) -> Unit,
+    )
+
     private class FakeBusinessApi : BusinessApi {
         var createFailuresRemaining = 0
         var createCode = 201
@@ -558,7 +778,10 @@ class PushConflictInstrumentedTest {
         var deleteBarrier: (suspend () -> Unit)? = null
         var budgetDeleteBarrier: (suspend () -> Unit)? = null
         val createMutations = mutableListOf<UUID>()
+        val updateVersions = mutableListOf<Long>()
         val transactionDeletes = mutableListOf<Long>()
+        val transactionDeleteMutations = mutableListOf<UUID>()
+        val transactionDeleteVersions = mutableListOf<Long>()
         val budgetDeleteMutations = mutableListOf<UUID>()
         val budgetDeleteCategories = mutableListOf<String>()
 
@@ -574,14 +797,16 @@ class PushConflictInstrumentedTest {
             return Response.success(createCode, transactionResponse(request))
         }
 
-        override suspend fun updateTransaction(id: Long, request: UpdateTransactionRequestDto): Response<TransactionResponseDto> =
-            Response.success(
+        override suspend fun updateTransaction(id: Long, request: UpdateTransactionRequestDto): Response<TransactionResponseDto> {
+            updateVersions += requireNotNull(request.expectedVersion)
+            return Response.success(
                 TransactionResponseDto(
                     id, request.bookKey, updateClientTransactionId, request.amountCents,
                     request.categoryCode, "Food", "EXPENSE",
                     request.remark, request.merchant, request.date, "2026-08-27T00:00:00Z", 2L, request.mutationId,
                 ),
             )
+        }
 
         override suspend fun deleteTransaction(
             id: Long,
@@ -590,6 +815,8 @@ class PushConflictInstrumentedTest {
             expectedVersion: Long,
         ): Response<Unit> {
             transactionDeletes += id
+            transactionDeleteMutations += mutationId
+            transactionDeleteVersions += expectedVersion
             deleteBarrier?.invoke()
             return if (transactionDeleteCode == 404) error(404) else Response.success<Unit>(transactionDeleteCode, null)
         }
@@ -668,6 +895,13 @@ class PushConflictInstrumentedTest {
         const val USER_S = "2552119"
         const val USER_T = "2552120"
         const val USER_U = "2552121"
+        const val USER_V = "2552122"
+        const val USER_W = "2552123"
+        const val USER_X = "2552124"
+        const val USER_Y = "2552125"
+        const val USER_Z = "2552126"
+        const val USER_AA = "2552127"
+        const val USER_AB = "2552128"
         const val PERSONAL = "personal"
         const val CATEGORY = "expense.food"
         const val SECOND_CATEGORY = "expense.transport"

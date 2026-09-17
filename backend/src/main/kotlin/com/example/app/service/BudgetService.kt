@@ -9,28 +9,37 @@ import com.example.app.model.UserEntity
 import com.example.app.repository.BudgetRepository
 import com.example.app.repository.BusinessMutationLockRepository
 import com.example.app.repository.CategoryRepository
+import com.example.app.repository.BillRepository
 import com.example.app.security.CurrentUserProvider
 import jakarta.persistence.EntityManager
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Service
 class BudgetService(
     private val budgetRepository: BudgetRepository,
+    private val billRepository: BillRepository,
     private val businessMutationLocks: BusinessMutationLockRepository,
     private val categoryRepository: CategoryRepository,
     private val currentUserProvider: CurrentUserProvider,
     private val entityManager: EntityManager,
+    private val clock: Clock,
 ) {
     @Transactional(readOnly = true)
-    fun getAllBudgets(): List<Budget> =
-        budgetRepository.findAllByUser_IdAndBookKeyOrderByCategoryCode(
-            currentUserProvider.currentUserId(),
+    fun getAllBudgets(): List<Budget> {
+        val userId = currentUserProvider.currentUserId()
+        val monthStart = currentMonthStart()
+        return budgetRepository.findAllByUser_IdAndBookKeyOrderByCategoryCode(
+            userId,
             PERSONAL_BOOK,
-        ).map(BudgetEntity::toBudget)
+        ).map { it.toBudgetWithSpent(userId, monthStart) }
+    }
 
     @Transactional
     fun setBudget(req: SetBudgetRequest): Budget {
@@ -55,7 +64,7 @@ class BudgetService(
                 if (CanonicalBudgetState.from(existing) != target) {
                     throw idempotencyConflict()
                 }
-                return existing.toBudget()
+                return existing.toBudgetWithSpent(userId)
             }
             if (expectedVersion != existing.version) {
                 throw versionConflict()
@@ -64,7 +73,10 @@ class BudgetService(
             existing.version += 1
             existing.lastMutationId = req.mutationId!!
             existing.updatedAt = Instant.now()
-            return budgetRepository.saveAndFlush(existing).toBudget()
+            return budgetRepository.saveAndFlush(existing).toBudgetWithSpent(userId)
+        }
+        if (category.type != "EXPENSE") {
+            throw AuthException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Expense category required for a new budget")
         }
         if (expectedVersion != 0L) {
             throw versionConflict()
@@ -79,7 +91,7 @@ class BudgetService(
                 version = 1,
                 lastMutationId = req.mutationId!!,
             )
-        ).toBudget()
+        ).toBudgetWithSpent(userId)
     }
 
     @Transactional
@@ -117,6 +129,12 @@ class BudgetService(
 
     private fun expectedVersionRequired() =
         AuthException(HttpStatus.BAD_REQUEST, "EXPECTED_VERSION_REQUIRED", "Expected version is required")
+
+    private fun currentMonthStart(): LocalDate = LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai"))).withDayOfMonth(1)
+
+    private fun BudgetEntity.toBudgetWithSpent(userId: Long, monthStart: LocalDate = currentMonthStart()): Budget = toBudget().copy(
+        spent = billRepository.sumExpenseAmount(userId, bookKey, categoryCode, monthStart, monthStart.plusMonths(1)) ?: BigDecimal.ZERO,
+    )
 
     private companion object {
         const val PERSONAL_BOOK = "personal"

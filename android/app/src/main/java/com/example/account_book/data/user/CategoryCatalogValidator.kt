@@ -6,7 +6,7 @@ import java.util.UUID
 
 internal object CategoryCatalogValidator {
     fun validate(rows: List<CategoryResponseDto>): List<Category> {
-        require(rows.isNotEmpty() && rows.size <= MAX_ROWS) { "INVALID_CATEGORY_CATALOG" }
+        require(rows.size <= MAX_ROWS) { "INVALID_CATEGORY_CATALOG" }
         val seen = HashSet<String>()
         return rows.map { row ->
             require(seen.add(row.code)) { "DUPLICATE_CATEGORY_CODE" }

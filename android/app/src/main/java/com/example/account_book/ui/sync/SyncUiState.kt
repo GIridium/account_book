@@ -5,8 +5,12 @@ internal sealed interface SyncUiState {
     data object Offline : SyncUiState
     data object Syncing : SyncUiState
     data object Success : SyncUiState
-    data object PartialFailure : SyncUiState
-    data object Failed : SyncUiState
+    class PartialFailure(val hasPersistentIssue: Boolean) : SyncUiState {
+        override fun toString(): String = "SyncUiState.PartialFailure(redacted)"
+    }
+    class Failed(val hasPersistentIssue: Boolean) : SyncUiState {
+        override fun toString(): String = "SyncUiState.Failed(redacted)"
+    }
     class Conflict(val count: Int) : SyncUiState {
         init { require(count > 0) { "INVALID_CONFLICT_COUNT" } }
         override fun toString(): String = "SyncUiState.Conflict(redacted)"

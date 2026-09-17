@@ -31,13 +31,14 @@ class PartialEntitySnapshotTest {
 
         val first = async { coordinator.synchronize(SyncTrigger.AUTHENTICATED) }
         entered.await()
-        val second = async { coordinator.synchronize(SyncTrigger.NETWORK_RECOVERED) }
+        val second = async { coordinator.synchronize(SyncTrigger.MANUAL_REFRESH) }
         release.complete(Unit)
 
         val firstResult = first.await()
         assertSame(firstResult, second.await())
         assertSame(push, firstResult.push)
         assertSame(pull, firstResult.pull)
+        org.junit.Assert.assertTrue(firstResult.finalState is com.example.account_book.ui.sync.SyncUiState.PartialFailure)
         assertEquals(1, pushRuns)
         assertEquals(1, pullRuns)
     }

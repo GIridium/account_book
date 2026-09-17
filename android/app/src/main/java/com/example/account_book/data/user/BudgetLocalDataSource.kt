@@ -15,6 +15,7 @@ internal interface BudgetWriteObserver { fun afterEntityWrite() = Unit; fun afte
 internal class BudgetLocalDataSource(private val uuidFactory: () -> UUID, private val observer: BudgetWriteObserver) {
     suspend fun create(db: UserDatabase, draft: BudgetDraft): BudgetEntity = db.withTransaction {
         validate(db, draft.bookKey, draft.categoryCode)
+        check(db.categories().findByCode(draft.categoryCode)?.type == CategoryType.EXPENSE) { "EXPENSE_BUDGET_REQUIRED" }
         check(db.budgets().find(draft.bookKey, draft.categoryCode) == null) { "BUDGET_ALREADY_EXISTS" }
         val operationId = uuidFactory(); val mutationId = uuidFactory()
         val entity = BudgetEntity(draft.bookKey, draft.categoryCode, draft.limitCents, 0L, 0L, mutationId, UserSyncState.PENDING_CREATE)

@@ -10,9 +10,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.account_book.ui.theme.AccountBookTheme
+import java.text.Normalizer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -52,20 +54,52 @@ class AuthFieldValidationInstrumentedTest {
     @Test
     fun registrationUsesCodePointBoundsAndClearsAnExpiredFieldError() {
         var requests = 0
+        val twoCodePointUsername = "\uD83D\uDE00a"
+        val paddedShortUsername = " a "
+        val fiftyOneCodePointUsername = "\uD83D\uDE00".repeat(51)
+        val nfkcThreeCodePointUsername = "\uFB03"
+        val normalizedPaddedShort = Normalizer.normalize(paddedShortUsername, Normalizer.Form.NFKC).trim()
+        val normalizedLigature = Normalizer.normalize(nfkcThreeCodePointUsername, Normalizer.Form.NFKC)
+        assertEquals(2, twoCodePointUsername.codePointCount(0, twoCodePointUsername.length))
+        assertEquals(1, normalizedPaddedShort.codePointCount(0, normalizedPaddedShort.length))
+        assertEquals(51, fiftyOneCodePointUsername.codePointCount(0, fiftyOneCodePointUsername.length))
+        assertEquals(3, normalizedLigature.codePointCount(0, normalizedLigature.length))
         composeRule.setContent {
             AccountBookTheme(dynamicColor = false) {
                 RegisterScreen(null, false, { _, _, _, _ -> requests += 1 }, {})
             }
         }
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextInput("new-user")
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextInput(twoCodePointUsername)
         composeRule.onNodeWithTag(AuthTestTags.REGISTER_EMAIL).performTextInput("new@example.invalid")
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_PASSWORD).performTextInput("123456789")
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_PASSWORD).performTextInput("1234567890")
         composeRule.onAllNodesWithText("注册账号", substring = false)[1].performClick()
-        composeRule.onNodeWithText("密码至少需要10个字符。").assertIsDisplayed()
+        composeRule.onNodeWithText("用户名至少需要3个字符。").assertIsDisplayed()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "用户名至少需要3个字符。"),
+        )
         assertEquals(0, requests)
 
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_PASSWORD).performTextInput("0")
-        composeRule.onAllNodesWithText("密码至少需要10个字符。").assertCountEquals(0)
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextClearance()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextInput(paddedShortUsername)
+        composeRule.onAllNodesWithText("注册账号", substring = false)[1].performClick()
+        composeRule.onNodeWithText("用户名至少需要3个字符。").assertIsDisplayed()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "用户名至少需要3个字符。"),
+        )
+        assertEquals(0, requests)
+
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextClearance()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextInput(fiftyOneCodePointUsername)
+        composeRule.onAllNodesWithText("注册账号", substring = false)[1].performClick()
+        composeRule.onNodeWithText("用户名不能超过50个字符。").assertIsDisplayed()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "用户名不能超过50个字符。"),
+        )
+        assertEquals(0, requests)
+
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextClearance()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME).performTextInput(nfkcThreeCodePointUsername)
+        composeRule.onAllNodesWithText("用户名不能超过50个字符。").assertCountEquals(0)
         composeRule.onAllNodesWithText("注册账号", substring = false)[1].performClick()
         assertEquals(1, requests)
     }

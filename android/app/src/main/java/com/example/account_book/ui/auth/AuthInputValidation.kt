@@ -1,8 +1,12 @@
 package com.example.account_book.ui.auth
 
+import java.text.Normalizer
+
 internal enum class AuthFieldError(val message: String) {
     LOGIN_IDENTIFIER_REQUIRED("请输入邮箱或用户名。"),
     USERNAME_REQUIRED("请输入用户名。"),
+    USERNAME_TOO_SHORT("用户名至少需要3个字符。"),
+    USERNAME_TOO_LONG("用户名不能超过50个字符。"),
     EMAIL_REQUIRED("请输入邮箱。"),
     PASSWORD_REQUIRED("请输入密码。"),
     PASSWORD_TOO_SHORT("密码至少需要10个字符。"),
@@ -19,8 +23,15 @@ internal object AuthInputValidation {
     fun loginPassword(value: String): AuthFieldError? =
         AuthFieldError.PASSWORD_REQUIRED.takeIf { value.isEmpty() }
 
-    fun registrationUsername(value: String): AuthFieldError? =
-        AuthFieldError.USERNAME_REQUIRED.takeIf { value.isBlank() }
+    fun registrationUsername(value: String): AuthFieldError? {
+        val candidate = Normalizer.normalize(value, Normalizer.Form.NFKC).trim()
+        if (candidate.isEmpty()) return AuthFieldError.USERNAME_REQUIRED
+        return when (candidate.codePointCount(0, candidate.length)) {
+            in 0..2 -> AuthFieldError.USERNAME_TOO_SHORT
+            in 51..Int.MAX_VALUE -> AuthFieldError.USERNAME_TOO_LONG
+            else -> null
+        }
+    }
 
     fun email(value: String): AuthFieldError? =
         AuthFieldError.EMAIL_REQUIRED.takeIf { value.isBlank() }

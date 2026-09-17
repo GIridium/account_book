@@ -24,6 +24,7 @@ import com.example.account_book.network.model.v5.VerifyEmailRequestDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,6 +49,7 @@ internal class AuthUiState internal constructor(
     val deletionNeedsFinalConfirmation: Boolean = false,
     val recoveryWaitSeconds: Long = 0,
     val accountSummary: AccountSummary? = null,
+    val accountSummaryState: AccountSummaryState = AccountSummaryState.IDLE,
 ) {
     fun copy(
         page: SignedOutPage = this.page,
@@ -62,6 +64,7 @@ internal class AuthUiState internal constructor(
         deletionNeedsFinalConfirmation: Boolean = this.deletionNeedsFinalConfirmation,
         recoveryWaitSeconds: Long = this.recoveryWaitSeconds,
         accountSummary: AccountSummary? = this.accountSummary,
+        accountSummaryState: AccountSummaryState = this.accountSummaryState,
     ): AuthUiState = AuthUiState(
         page,
         pendingEmail,
@@ -75,6 +78,7 @@ internal class AuthUiState internal constructor(
         deletionNeedsFinalConfirmation,
         recoveryWaitSeconds,
         accountSummary,
+        accountSummaryState,
     )
 
     override fun toString(): String = "AuthUiState(redacted)"
@@ -117,6 +121,15 @@ internal data class AccountSummary(
     val nickname: String?,
 )
 
+internal enum class AccountSummaryState {
+    IDLE,
+    LOADING,
+    LOADED,
+    RETRYABLE_FAILURE,
+    REAUTHENTICATION_REQUIRED,
+    LOCAL_FAILURE,
+}
+
 internal class AuthViewModel(
     private val dependencies: AuthUiDependencies,
     private val recoveryPolicy: PasswordRecoveryPolicy = PasswordRecoveryPolicy(),
@@ -125,9 +138,20 @@ internal class AuthViewModel(
     private val mutableUiState = MutableStateFlow(AuthUiState())
     private var deletionConfirmation: LocalDataDeletionConfirmation? = null
     private var recoveryCountdownJob: Job? = null
+    private var accountSummaryJob: Job? = null
+    private var accountSummaryOwner: String? = null
+    private var accountSummaryRequestId = 0L
 
     val uiState: StateFlow<AuthUiState> = mutableUiState.asStateFlow()
     val authState: StateFlow<AuthState> = dependencies.stateMachine.state
+
+    init {
+        viewModelScope.launch {
+            dependencies.stateMachine.state.collect { state ->
+                if (state !== Authenticated) clearAccountSummary()
+            }
+        }
+    }
 
     fun openRegistration() = launchExclusive {
         dependencies.stateMachine.beginRegistration()
@@ -411,17 +435,89 @@ internal class AuthViewModel(
         response.errorBody()?.close()
     }
 
-    fun loadAccountSummary(expectedOwner: String) = launchExclusive {
-        val response = dependencies.protectedAuthApi.me()
-        val body = response.body()
-        if (response.code() == 200 && body != null &&
-            body.id == expectedOwner && dependencies.stateMachine.state.value === Authenticated
-        ) {
-            update(accountSummary = AccountSummary(body.username, body.email, body.nickname), notice = null)
-        } else {
-            closeError(response)
-            update(accountSummary = null, notice = ACCOUNT_SUMMARY_UNAVAILABLE)
+    fun loadAccountSummary(expectedOwner: String) {
+        if (dependencies.stateMachine.state.value !== Authenticated) {
+            clearAccountSummary()
+            return
         }
+        if (accountSummaryOwner == expectedOwner && mutableUiState.value.accountSummaryState != AccountSummaryState.IDLE) {
+            return
+        }
+        startAccountSummaryLoad(expectedOwner)
+    }
+
+    fun retryAccountSummary(expectedOwner: String) {
+        if (accountSummaryOwner != expectedOwner ||
+            mutableUiState.value.accountSummaryState != AccountSummaryState.RETRYABLE_FAILURE ||
+            dependencies.stateMachine.state.value !== Authenticated
+        ) {
+            return
+        }
+        startAccountSummaryLoad(expectedOwner)
+    }
+
+    suspend fun refreshAccountSummary(expectedOwner: String) {
+        if (dependencies.stateMachine.state.value !== Authenticated) return
+        if (accountSummaryOwner != expectedOwner || accountSummaryJob?.isActive != true) {
+            startAccountSummaryLoad(expectedOwner)
+        }
+        accountSummaryJob?.join()
+    }
+
+    private fun startAccountSummaryLoad(expectedOwner: String) {
+        accountSummaryJob?.cancel()
+        accountSummaryOwner = expectedOwner
+        val requestId = ++accountSummaryRequestId
+        update(accountSummary = null, accountSummaryState = AccountSummaryState.LOADING)
+        accountSummaryJob = viewModelScope.launch {
+            try {
+                val response = dependencies.protectedAuthApi.me()
+                if (!isCurrentAccountSummaryRequest(expectedOwner, requestId)) {
+                    closeError(response)
+                    return@launch
+                }
+                val body = response.body()
+                when {
+                    response.code() == 200 && body != null && body.id == expectedOwner -> update(
+                        accountSummary = AccountSummary(body.username, body.email, body.nickname),
+                        accountSummaryState = AccountSummaryState.LOADED,
+                    )
+                    response.code() in 401..403 -> {
+                        closeError(response)
+                        update(accountSummary = null, accountSummaryState = AccountSummaryState.REAUTHENTICATION_REQUIRED)
+                    }
+                    response.code() in 500..599 -> {
+                        closeError(response)
+                        update(accountSummary = null, accountSummaryState = AccountSummaryState.RETRYABLE_FAILURE)
+                    }
+                    else -> {
+                        closeError(response)
+                        update(accountSummary = null, accountSummaryState = AccountSummaryState.LOCAL_FAILURE)
+                    }
+                }
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                if (isCurrentAccountSummaryRequest(expectedOwner, requestId)) {
+                    update(accountSummary = null, accountSummaryState = AccountSummaryState.RETRYABLE_FAILURE)
+                }
+            } finally {
+                if (isCurrentAccountSummaryRequest(expectedOwner, requestId)) accountSummaryJob = null
+            }
+        }
+    }
+
+    private fun isCurrentAccountSummaryRequest(expectedOwner: String, requestId: Long): Boolean =
+        accountSummaryOwner == expectedOwner &&
+            accountSummaryRequestId == requestId &&
+            dependencies.stateMachine.state.value === Authenticated
+
+    private fun clearAccountSummary() {
+        accountSummaryJob?.cancel()
+        accountSummaryJob = null
+        accountSummaryOwner = null
+        accountSummaryRequestId += 1
+        update(accountSummary = null, accountSummaryState = AccountSummaryState.IDLE)
     }
 
     private fun startRecoveryCountdown() {
@@ -476,6 +572,7 @@ internal class AuthViewModel(
         deletionNeedsFinalConfirmation: Boolean = mutableUiState.value.deletionNeedsFinalConfirmation,
         recoveryWaitSeconds: Long = mutableUiState.value.recoveryWaitSeconds,
         accountSummary: AccountSummary? = mutableUiState.value.accountSummary,
+        accountSummaryState: AccountSummaryState = mutableUiState.value.accountSummaryState,
     ) {
         mutableUiState.value = AuthUiState(
             page,
@@ -490,6 +587,7 @@ internal class AuthViewModel(
             deletionNeedsFinalConfirmation,
             recoveryWaitSeconds,
             accountSummary,
+            accountSummaryState,
         )
     }
 

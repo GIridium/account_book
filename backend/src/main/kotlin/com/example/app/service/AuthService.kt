@@ -46,7 +46,6 @@ class AuthService(
         validateRegistration(request, usernameNormalized, emailNormalized)
 
         rateLimiter.check(AuthAction.REGISTER, emailNormalized, clientIp)
-        rateLimiter.check(AuthAction.SEND_VERIFICATION, emailNormalized, clientIp)
 
         val passwordHash = passwordHasher.hash(request.password)
         val created = try {
@@ -68,6 +67,7 @@ class AuthService(
                 )
                 val challenge = challengeService.create(user, AuthChallengeType.EMAIL_VERIFICATION)
                 challenges.flush()
+                rateLimiter.check(AuthAction.SEND_VERIFICATION, emailNormalized, clientIp)
                 Registered(user, challenge.code)
             })
         } catch (_: DataIntegrityViolationException) {
@@ -94,7 +94,7 @@ class AuthService(
         rateLimiter.check(AuthAction.VERIFY_CHALLENGE, null, clientIp)
         val email = normalizer.email(request.email)
         val result = transactionTemplate.execute {
-            val user = users.findByEmailNormalized(email) ?: return@execute VerificationResult.Invalid
+            val user = users.findByEmailNormalizedForUpdate(email) ?: return@execute VerificationResult.Invalid
             val challenge = challenges.findCurrentForUpdate(
                 requireNotNull(user.id),
                 AuthChallengeType.EMAIL_VERIFICATION,

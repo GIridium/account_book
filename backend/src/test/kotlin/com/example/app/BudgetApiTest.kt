@@ -18,21 +18,34 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDate
 import java.util.UUID
 
 @PostgresIntegrationTest
 @Transactional
 class BudgetApiTest {
+    @Autowired lateinit var budgetService: com.example.app.service.BudgetService
     @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var fakeEmailSender: FakeEmailSender
     @Autowired lateinit var budgetRepository: BudgetRepository
     @Autowired lateinit var categoryRepository: CategoryRepository
     @Autowired lateinit var userRepository: UserRepository
+    @org.springframework.boot.test.mock.mockito.MockBean lateinit var clock: java.time.Clock
+    private var monthInstant = java.time.Instant.parse("2026-08-31T16:00:00Z")
     private val mapper = jacksonObjectMapper().findAndRegisterModules()
 
     @BeforeEach
-    fun reset() = fakeEmailSender.reset()
+    fun reset() {
+        fakeEmailSender.reset()
+        monthInstant = java.time.Instant.parse("2026-08-31T16:00:00Z")
+        org.mockito.Mockito.`when`(clock.instant()).thenAnswer { monthInstant }
+        org.mockito.Mockito.`when`(clock.zone).thenReturn(java.time.ZoneId.of("America/Los_Angeles"))
+        org.mockito.Mockito.`when`(clock.withZone(org.mockito.ArgumentMatchers.any(java.time.ZoneId::class.java))).thenAnswer {
+            java.time.Clock.fixed(monthInstant, it.getArgument(0))
+        }
+    }
 
     @Test
     fun `create requires expected version zero and same mutation replays before version check`() {
@@ -196,6 +209,69 @@ class BudgetApiTest {
         }
     }
 
+    @Test
+    fun `spent follows expense create amount update and delete without changing budget version`() {
+        val session = active()
+        postBudget(session.accessToken, budgetBody("expense.food", "100.00", UUID.randomUUID(), 0))
+
+        val created = mockMvc.post("/api/transactions") {
+            header("Authorization", "Bearer ${session.accessToken}")
+            contentType = MediaType.APPLICATION_JSON
+            content = transactionBody("25.00", UUID.randomUUID(), UUID.randomUUID())
+        }.andExpect { status { isCreated() } }.andReturn().response.contentAsString.let(mapper::readTree)
+        assertBudget(session.accessToken, "25.00", 1L)
+
+        mockMvc.put("/api/transactions/${created["id"].asLong()}") {
+            header("Authorization", "Bearer ${session.accessToken}")
+            contentType = MediaType.APPLICATION_JSON
+            content = transactionBody("40.00", created["clientTransactionId"].textValue(), UUID.randomUUID(), 1L)
+        }.andExpect { status { isOk() } }
+        assertBudget(session.accessToken, "40.00", 1L)
+
+        mockMvc.delete("/api/transactions/${created["id"].asLong()}") {
+            header("Authorization", "Bearer ${session.accessToken}")
+            param("bookKey", "personal")
+            param("mutationId", UUID.randomUUID().toString())
+            param("expectedVersion", "2")
+        }.andExpect { status { isNoContent() } }
+        assertBudget(session.accessToken, "0.00", 1L)
+    }
+
+    @Test
+    fun `monthly boundaries rollover and income creation compatibility`() {
+        val session=active()
+        val mutation=UUID.randomUUID()
+        val body=budgetBody("expense.food","100.00",mutation,0)
+        postBudget(session.accessToken,body)
+        fun add(date:LocalDate,amount:String,category:String="expense.food") {
+            val node=mapper.readTree(transactionBody(amount,UUID.randomUUID(),UUID.randomUUID())) as com.fasterxml.jackson.databind.node.ObjectNode
+            node.put("date",date.toString());node.put("categoryCode",category)
+            mockMvc.post("/api/transactions") {
+                header("Authorization","Bearer ${session.accessToken}")
+                contentType=MediaType.APPLICATION_JSON;content=node.toString()
+            }.andExpect { status { isCreated() } }
+        }
+        add(LocalDate.of(2026,8,31),"10.00")
+        add(LocalDate.of(2026,9,1),"25.00")
+        add(LocalDate.of(2026,10,1),"40.00")
+        add(LocalDate.of(2026,9,1),"90.00","income.salary")
+        assertBudget(session.accessToken,"25.00",1)
+        assertEquals(25,postBudget(session.accessToken,body)["spent"].asInt())
+        org.springframework.test.util.ReflectionTestUtils.setField(budgetService,"clock",java.time.Clock.fixed(java.time.Instant.parse("2026-09-30T16:00:00Z"),java.time.ZoneId.of("America/Los_Angeles")))
+        try { assertBudget(session.accessToken,"40.00",1) }
+        finally { org.springframework.test.util.ReflectionTestUtils.setField(budgetService,"clock",clock) }
+        mockMvc.post("/api/budgets") {
+            header("Authorization","Bearer ${session.accessToken}")
+            contentType=MediaType.APPLICATION_JSON
+            content=budgetBody("income.salary","10.00",UUID.randomUUID(),0)
+        }.andExpect { status { isBadRequest() };jsonPath("$.code"){value("VALIDATION_FAILED")} }
+        budgetRepository.saveAndFlush(com.example.app.model.BudgetEntity(categoryName="Salary",categoryCode="income.salary",limitAmount=java.math.BigDecimal.TEN,user=userRepository.findById(session.userId).orElseThrow(),bookKey="personal",version=1,lastMutationId=UUID.randomUUID()))
+        mockMvc.get("/api/budgets") { header("Authorization","Bearer ${session.accessToken}") }.andExpect { status { isOk() };jsonPath("$.length()"){value(2)} }
+        mockMvc.delete("/api/budgets/income.salary") {
+            header("Authorization","Bearer ${session.accessToken}");param("bookKey","personal");param("mutationId",UUID.randomUUID().toString());param("expectedVersion","1")
+        }.andExpect {status {isOk()}}
+    }
+
     private fun active() = AuthTestData(mockMvc, fakeEmailSender).activeSession()
 
     private fun postBudget(token: String, body: String): JsonNode =
@@ -206,6 +282,35 @@ class BudgetApiTest {
         }.andExpect {
             status { isOk() }
         }.andReturn().response.contentAsString.let(mapper::readTree)
+
+    private fun assertBudget(token: String, spent: String, version: Long) {
+        mockMvc.get("/api/budgets") {
+            header("Authorization", "Bearer $token")
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$[0].spent") { value(spent.toDouble()) }
+            jsonPath("$[0].version") { value(version) }
+        }
+    }
+
+    private fun transactionBody(
+        amount: String,
+        clientTransactionId: Any,
+        mutationId: UUID,
+        expectedVersion: Long? = null,
+    ): String = mapper.writeValueAsString(
+        buildMap<String, Any?> {
+            put("bookKey", "personal")
+            put("clientTransactionId", clientTransactionId)
+            put("mutationId", mutationId)
+            put("amount", amount)
+            put("categoryCode", "expense.food")
+            put("remark", null)
+            put("merchant", null)
+            put("date", LocalDate.of(2026, 9, 16))
+            if (expectedVersion != null) put("expectedVersion", expectedVersion)
+        }
+    )
 
     private fun budgetBody(
         categoryCode: String,

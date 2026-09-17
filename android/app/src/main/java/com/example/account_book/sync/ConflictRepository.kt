@@ -169,8 +169,27 @@ internal class ConflictRepository(
         return database.withTransaction {
             requireCurrent(component, handle, request)
             check(database.conflicts().findById(conflictId) == captured.conflict) { "CONFLICT_CHANGED" }
-            check(database.syncOperations().findByOperationId(captured.operation.operationId) == captured.operation) {
-                "CONFLICT_OPERATION_CHANGED"
+            check(
+                database.syncOperations().findForEntity(
+                    captured.operation.entityType,
+                    captured.operation.entityLocalId,
+                    captured.operation.bookKey,
+                ) == captured.operations,
+            ) { "CONFLICT_OPERATION_CHANGED" }
+            when (captured.conflict.entityType) {
+                SyncEntityType.TRANSACTION -> {
+                    val localId = canonicalUuid(captured.conflict.entityLocalId)
+                        ?: error("INVALID_TRANSACTION_ID")
+                    check(database.transactions().findByLocalId(localId) == captured.transaction) {
+                        "CONFLICT_ENTITY_CHANGED"
+                    }
+                }
+                SyncEntityType.BUDGET -> {
+                    val category = captured.operation.categoryCode ?: error("BUDGET_CATEGORY_REQUIRED")
+                    check(database.budgets().find(captured.conflict.bookKey, category) == captured.budget) {
+                        "CONFLICT_ENTITY_CHANGED"
+                    }
+                }
             }
             when (remote) {
                 is RemoteRead.ValidatedTransaction -> resolveTransaction(database, captured, remote.item, action)
@@ -221,15 +240,117 @@ internal class ConflictRepository(
         val operation = conflict.operationId?.let { database.syncOperations().findByOperationId(it) } ?: return null
         if (operation.entityType != conflict.entityType || operation.entityLocalId != conflict.entityLocalId ||
             operation.bookKey != conflict.bookKey) return null
+        val operations = database.syncOperations().findForEntity(
+            conflict.entityType,
+            conflict.entityLocalId,
+            conflict.bookKey,
+        )
+        if (!isSupportedConflictQueue(operation, operations)) return null
         return when (conflict.entityType) {
             SyncEntityType.TRANSACTION -> {
                 val localId = canonicalUuid(conflict.entityLocalId) ?: return null
-                CapturedConflict(conflict, operation, database.transactions().findByLocalId(localId), null)
+                val transaction = database.transactions().findByLocalId(localId) ?: return null
+                if (operation.knownRemoteId != transaction.remoteId) return null
+                if (!matchesLatestIntent(transaction, operations.last())) return null
+                CapturedConflict(conflict, operation, operations, transaction, null)
             }
             SyncEntityType.BUDGET -> {
                 val category = operation.categoryCode ?: return null
-                CapturedConflict(conflict, operation, null, database.budgets().find(conflict.bookKey, category))
+                val budget = database.budgets().find(conflict.bookKey, category) ?: return null
+                if (operation.knownRemoteId != null || category != budget.categoryCode) return null
+                if (!matchesLatestIntent(budget, operations.last())) return null
+                CapturedConflict(conflict, operation, operations, null, budget)
             }
+        }
+    }
+
+    private fun isSupportedConflictQueue(
+        conflictOperation: SyncOperationEntity,
+        operations: List<SyncOperationEntity>,
+    ): Boolean {
+        if (operations.size !in 1..2 || operations.firstOrNull() != conflictOperation) return false
+        if (
+            conflictOperation.sequence <= 0L ||
+            conflictOperation.attemptState !in setOf(
+                SyncAttemptState.NEVER_ATTEMPTED,
+                SyncAttemptState.MAY_HAVE_BEEN_SENT,
+            ) ||
+            conflictOperation.status != SyncOperationStatus.BLOCKED_CONFLICT ||
+            conflictOperation.operationType !in setOf(SyncOperationType.UPDATE, SyncOperationType.DELETE) ||
+            conflictOperation.expectedVersion <= 0L
+        ) return false
+        if (operations.size == 1) return true
+        val successor = operations.last()
+        return conflictOperation.operationType == SyncOperationType.UPDATE &&
+            successor.entityType == conflictOperation.entityType &&
+            successor.entityLocalId == conflictOperation.entityLocalId &&
+            successor.bookKey == conflictOperation.bookKey &&
+            successor.sequence > conflictOperation.sequence &&
+            successor.attemptState == SyncAttemptState.NEVER_ATTEMPTED &&
+            successor.status == SyncOperationStatus.PENDING &&
+            successor.operationType in setOf(SyncOperationType.UPDATE, SyncOperationType.DELETE) &&
+            successor.expectedVersion == conflictOperation.expectedVersion
+    }
+
+    private fun matchesLatestIntent(
+        entity: TransactionEntity,
+        operation: SyncOperationEntity,
+    ): Boolean {
+        if (
+            operation.entityType != SyncEntityType.TRANSACTION ||
+            operation.entityLocalId != entity.localId.toString() ||
+            operation.bookKey != entity.bookKey ||
+            operation.knownRemoteId != entity.remoteId ||
+            operation.expectedVersion != entity.serverVersion ||
+            operation.mutationId != entity.lastMutationId
+        ) return false
+        return when (operation.operationType) {
+            SyncOperationType.UPDATE -> runCatching {
+                val target = TransactionTarget.parse(operation.normalizedTargetState)
+                target.bookKey == entity.bookKey &&
+                    target.amountCents == entity.amountCents &&
+                    target.categoryCode == entity.categoryCode &&
+                    target.type == entity.type &&
+                    target.remark == entity.remark &&
+                    target.merchant == entity.merchant &&
+                    target.date.toEpochDay() == entity.occurredAt &&
+                    entity.syncState in setOf(UserSyncState.CONFLICT, UserSyncState.PENDING_UPDATE)
+            }.getOrDefault(false)
+            SyncOperationType.DELETE ->
+                operation.deleteWasConfirmedSynced &&
+                    operation.deleteRemoteIdEvidence == entity.remoteId &&
+                    operation.normalizedTargetState == NormalizedTransactionTarget.delete(entity, confirmedSynced = true) &&
+                    entity.syncState in setOf(UserSyncState.CONFLICT, UserSyncState.PENDING_DELETE)
+            SyncOperationType.CREATE -> false
+        }
+    }
+
+    private fun matchesLatestIntent(entity: BudgetEntity, operation: SyncOperationEntity): Boolean {
+        if (
+            operation.entityType != SyncEntityType.BUDGET ||
+            operation.entityLocalId != "${entity.bookKey}|${entity.categoryCode}" ||
+            operation.bookKey != entity.bookKey ||
+            operation.categoryCode != entity.categoryCode ||
+            operation.knownRemoteId != null ||
+            operation.expectedVersion != entity.serverVersion ||
+            operation.mutationId != entity.lastMutationId
+        ) return false
+        return when (operation.operationType) {
+            SyncOperationType.UPDATE ->
+                operation.normalizedTargetState == NormalizedBudgetTarget.state(
+                    entity.bookKey,
+                    entity.categoryCode,
+                    entity.limitCents,
+                ) && entity.syncState in setOf(UserSyncState.CONFLICT, UserSyncState.PENDING_UPDATE)
+            SyncOperationType.DELETE ->
+                operation.deleteWasConfirmedSynced &&
+                    operation.deleteRemoteIdEvidence == null &&
+                    operation.normalizedTargetState == NormalizedBudgetTarget.delete(
+                        entity.bookKey,
+                        entity.categoryCode,
+                        confirmed = true,
+                    ) && entity.syncState in setOf(UserSyncState.CONFLICT, UserSyncState.PENDING_DELETE)
+            SyncOperationType.CREATE -> false
         }
     }
 
@@ -240,16 +361,23 @@ internal class ConflictRepository(
         val local = requireNotNull(captured.transaction) { "LOCAL_TRANSACTION_MISSING" }
         when (action) {
             ConflictResolutionAction.KEEP_LOCAL_AND_RETRY -> {
-                check(captured.operation.operationType != SyncOperationType.CREATE) { "CREATE_CONFLICT_RETRY_UNAVAILABLE" }
-                replaceOperation(database, captured, remote.version)
-                val state = if (captured.operation.operationType == SyncOperationType.DELETE) UserSyncState.PENDING_DELETE
+                val retry = replaceOperation(
+                    database,
+                    captured,
+                    expectedVersion = remote.version,
+                    remoteId = remote.remoteId,
+                )
+                val state = if (retry.operationType == SyncOperationType.DELETE) UserSyncState.PENDING_DELETE
                     else UserSyncState.PENDING_UPDATE
                 check(database.transactions().update(local.copy(
-                    remoteId = remote.remoteId, serverVersion = remote.version, syncState = state,
+                    remoteId = remote.remoteId,
+                    serverVersion = remote.version,
+                    lastMutationId = retry.mutationId,
+                    syncState = state,
                 )) == 1) { "TRANSACTION_CONFLICT_RETRY_FAILED" }
             }
             ConflictResolutionAction.ACCEPT_SERVER -> {
-                removeConflictAndOperation(database, captured)
+                removeConflictAndOperations(database, captured)
                 check(database.transactions().update(local.copy(
                     remoteId = remote.remoteId, clientTransactionId = remote.clientTransactionId,
                     amountCents = remote.amountCents, categoryCode = remote.categoryCode, type = remote.categoryType,
@@ -269,16 +397,19 @@ internal class ConflictRepository(
         val local = requireNotNull(captured.budget) { "LOCAL_BUDGET_MISSING" }
         when (action) {
             ConflictResolutionAction.KEEP_LOCAL_AND_RETRY -> {
-                check(captured.operation.operationType != SyncOperationType.CREATE) { "CREATE_CONFLICT_RETRY_UNAVAILABLE" }
-                replaceOperation(database, captured, remote.version)
-                val state = if (captured.operation.operationType == SyncOperationType.DELETE) UserSyncState.PENDING_DELETE
+                val retry = replaceOperation(database, captured, expectedVersion = remote.version, remoteId = null)
+                val state = if (retry.operationType == SyncOperationType.DELETE) UserSyncState.PENDING_DELETE
                     else UserSyncState.PENDING_UPDATE
-                check(database.budgets().update(local.copy(serverVersion = remote.version, syncState = state)) == 1) {
+                check(database.budgets().update(local.copy(
+                    serverVersion = remote.version,
+                    lastMutationId = retry.mutationId,
+                    syncState = state,
+                )) == 1) {
                     "BUDGET_CONFLICT_RETRY_FAILED"
                 }
             }
             ConflictResolutionAction.ACCEPT_SERVER -> {
-                removeConflictAndOperation(database, captured)
+                removeConflictAndOperations(database, captured)
                 check(database.budgets().update(local.copy(
                     limitCents = remote.limitCents, spentCents = remote.spentCents,
                     serverVersion = remote.version, lastMutationId = remote.lastMutationId,
@@ -289,24 +420,94 @@ internal class ConflictRepository(
         }
     }
 
-    private suspend fun replaceOperation(database: UserDatabase, captured: CapturedConflict, expectedVersion: Long) {
-        val old = captured.operation
-        removeConflictAndOperation(database, captured)
+    private suspend fun replaceOperation(
+        database: UserDatabase,
+        captured: CapturedConflict,
+        expectedVersion: Long,
+        remoteId: Long?,
+    ): SyncOperationEntity {
+        val latest = captured.operations.last()
+        removeConflictAndOperations(database, captured)
         val operationId = uuidFactory()
         val mutationId = uuidFactory()
-        check(operationId != old.operationId && mutationId != old.mutationId) { "CONFLICT_ID_REUSE" }
-        val next = old.copy(
-            sequence = 0, operationId = operationId, mutationId = mutationId, expectedVersion = expectedVersion,
+        val retiredIds = captured.operations.flatMapTo(linkedSetOf()) {
+            listOf(it.operationId, it.mutationId)
+        }
+        check(
+            operationId != mutationId &&
+                operationId !in retiredIds &&
+                mutationId !in retiredIds,
+        ) { "CONFLICT_ID_REUSE" }
+        val next = latest.copy(
+            sequence = 0,
+            operationId = operationId,
+            mutationId = mutationId,
+            expectedVersion = expectedVersion,
+            knownRemoteId = remoteId,
             attemptState = SyncAttemptState.NEVER_ATTEMPTED, status = SyncOperationStatus.PENDING,
             retryCount = 0, nextAttemptAt = null, lastErrorCategory = null, safeErrorCategory = null,
-        )
+        ).prepareDeleteRetry(captured, remoteId)
         check(database.syncOperations().insert(next) > 0L) { "CONFLICT_RETRY_OUTBOX_FAILED" }
+        return next
     }
 
-    private suspend fun removeConflictAndOperation(database: UserDatabase, captured: CapturedConflict) {
+    private fun SyncOperationEntity.prepareDeleteRetry(
+        captured: CapturedConflict,
+        remoteId: Long?,
+    ): SyncOperationEntity {
+        if (operationType != SyncOperationType.DELETE) {
+            return when (entityType) {
+                SyncEntityType.TRANSACTION -> copy(
+                    categoryCode = requireNotNull(captured.transaction) { "LOCAL_TRANSACTION_MISSING" }.categoryCode,
+                    deleteWasConfirmedSynced = false,
+                    deleteRemoteIdEvidence = null,
+                )
+                SyncEntityType.BUDGET -> copy(
+                    categoryCode = requireNotNull(captured.budget) { "LOCAL_BUDGET_MISSING" }.categoryCode,
+                    deleteWasConfirmedSynced = false,
+                    deleteRemoteIdEvidence = null,
+                )
+            }
+        }
+        return when (entityType) {
+            SyncEntityType.TRANSACTION -> {
+                val local = requireNotNull(captured.transaction) { "LOCAL_TRANSACTION_MISSING" }
+                val confirmedRemoteId = requireNotNull(remoteId) { "TRANSACTION_REMOTE_ID_REQUIRED" }
+                copy(
+                    knownRemoteId = confirmedRemoteId,
+                    categoryCode = local.categoryCode,
+                    normalizedTargetState = NormalizedTransactionTarget.delete(
+                        local.copy(remoteId = confirmedRemoteId, serverVersion = expectedVersion),
+                        confirmedSynced = true,
+                    ),
+                    deleteWasConfirmedSynced = true,
+                    deleteRemoteIdEvidence = confirmedRemoteId,
+                )
+            }
+            SyncEntityType.BUDGET -> {
+                val local = requireNotNull(captured.budget) { "LOCAL_BUDGET_MISSING" }
+                check(remoteId == null) { "BUDGET_REMOTE_ID_FORBIDDEN" }
+                copy(
+                    knownRemoteId = null,
+                    categoryCode = local.categoryCode,
+                    normalizedTargetState = NormalizedBudgetTarget.delete(
+                        local.bookKey,
+                        local.categoryCode,
+                        confirmed = true,
+                    ),
+                    deleteWasConfirmedSynced = true,
+                    deleteRemoteIdEvidence = null,
+                )
+            }
+        }
+    }
+
+    private suspend fun removeConflictAndOperations(database: UserDatabase, captured: CapturedConflict) {
         check(database.conflicts().deleteById(captured.conflict.conflictId) == 1) { "CONFLICT_DELETE_RACE" }
-        check(database.syncOperations().deleteByOperationId(captured.operation.operationId) == 1) {
-            "CONFLICT_OUTBOX_DELETE_RACE"
+        captured.operations.forEach { operation ->
+            check(database.syncOperations().deleteByOperationId(operation.operationId) == 1) {
+                "CONFLICT_OUTBOX_DELETE_RACE"
+            }
         }
     }
 
@@ -329,7 +530,9 @@ internal class ConflictRepository(
     override fun toString(): String = "ConflictRepository(redacted)"
 
     private class CapturedConflict(
-        val conflict: ConflictEntity, val operation: SyncOperationEntity,
+        val conflict: ConflictEntity,
+        val operation: SyncOperationEntity,
+        val operations: List<SyncOperationEntity>,
         val transaction: TransactionEntity?, val budget: BudgetEntity?,
     ) { override fun toString(): String = "CapturedConflict(redacted)" }
 

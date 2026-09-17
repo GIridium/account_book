@@ -19,6 +19,20 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE bookKey = :bookKey ORDER BY occurredAt, localId")
     suspend fun findByBook(bookKey: String): List<TransactionEntity>
 
+    @Query(
+        """
+        SELECT COALESCE(SUM(amountCents), 0)
+        FROM transactions
+        WHERE bookKey = :bookKey
+          AND categoryCode = :categoryCode
+          AND type = 'EXPENSE'
+          AND syncState != 'PENDING_DELETE'
+          AND occurredAt >= :startEpochDay
+          AND occurredAt < :endEpochDay
+        """
+    )
+    suspend fun sumVisibleExpenseCents(bookKey: String, categoryCode: String, startEpochDay: Long, endEpochDay: Long): Long
+
     @Update
     suspend fun update(transaction: TransactionEntity): Int
 

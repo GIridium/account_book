@@ -17,6 +17,23 @@ class CompleteSnapshotValidatorTest {
     private val categories = mapOf(CATEGORY to CategoryType.EXPENSE)
 
     @Test
+    fun acceptsServerFractionalSecondsAndRejectsMalformedCreationTime() {
+        val snapshot = validator.validateTransactions(
+            listOf(transaction().copy(createdAt = "2026-09-09T08:59:08.95563Z")),
+            transactionRequest,
+            categories,
+        )
+        assertEquals(java.time.Instant.parse("2026-09-09T08:59:08.955630Z"), snapshot.items.single().createdAt)
+        assertThrows(IllegalArgumentException::class.java) {
+            validator.validateTransactions(
+                listOf(transaction().copy(createdAt = "not-a-timestamp")),
+                transactionRequest,
+                categories,
+            )
+        }
+    }
+
+    @Test
     fun validatesACompleteTransactionAndBudgetSnapshot() {
         val transactions = validator.validateTransactions(listOf(transaction()), transactionRequest, categories)
         val budgets = validator.validateBudgets(listOf(budget()), budgetRequest, categories.keys)
@@ -29,6 +46,12 @@ class CompleteSnapshotValidatorTest {
 
     @Test
     fun rejectsWrongScopeInvalidFieldsAndDuplicateRemoteIdentity() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validator.validateTransactions(listOf(transaction()), transactionRequest, emptyMap())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validator.validateBudgets(listOf(budget()), budgetRequest, emptySet())
+        }
         assertThrows(IllegalArgumentException::class.java) {
             validator.validateTransactions(
                 listOf(transaction(), transaction()),

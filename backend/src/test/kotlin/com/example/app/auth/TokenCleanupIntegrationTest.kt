@@ -161,8 +161,10 @@ class TokenCleanupIntegrationTest {
             AuthenticationStateCleanupBatch.CleanupResult(
                 deletedTokens = 100,
                 deletedSessions = 100,
+                deletedPendingUsers = 0,
                 tokenCandidates = 100,
                 sessionCandidates = 100,
+                pendingUserCandidates = 0,
             )
         )
         TokenCleanupJob(batch).cleanExpiredAuthenticationState { 0L }

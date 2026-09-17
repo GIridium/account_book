@@ -37,7 +37,7 @@ class SyncStatusUiTest {
         val state = mutableStateOf<SyncUiState>(SyncUiState.Syncing)
         compose.setContent { SyncStatusHost(state.value) {} }
         compose.onNodeWithText("正在更新数据").assertIsDisplayed()
-        compose.runOnIdle { state.value = SyncUiState.PartialFailure }
+        compose.runOnIdle { state.value = SyncUiState.PartialFailure(hasPersistentIssue = true) }
         compose.onNodeWithText("部分数据暂时无法更新").assertIsDisplayed()
         compose.runOnIdle { state.value = SyncUiState.Conflict(2) }
         compose.onNodeWithText("有 2 项需要处理").assertIsDisplayed()

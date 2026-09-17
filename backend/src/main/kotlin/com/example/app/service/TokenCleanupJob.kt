@@ -19,21 +19,23 @@ class TokenCleanupJob(
         val deadline = nanoTime() + TIME_BUDGET_NANOS
         var deletedTokens = 0
         var deletedSessions = 0
+        var deletedPendingUsers = 0
         try {
             repeat(MAX_BATCHES) {
                 if (nanoTime() >= deadline) {
-                    logResult(deletedTokens, deletedSessions)
+                    logResult(deletedTokens, deletedSessions, deletedPendingUsers)
                     return
                 }
                 val result = cleanupBatch.cleanBatch(BATCH_SIZE)
                 deletedTokens += result.deletedTokens
                 deletedSessions += result.deletedSessions
+                deletedPendingUsers += result.deletedPendingUsers
                 if (!result.mayHaveMoreCandidates(BATCH_SIZE)) {
-                    logResult(deletedTokens, deletedSessions)
+                    logResult(deletedTokens, deletedSessions, deletedPendingUsers)
                     return
                 }
             }
-            logResult(deletedTokens, deletedSessions)
+            logResult(deletedTokens, deletedSessions, deletedPendingUsers)
         } catch (error: Exception) {
             logger.error(
                 "Authentication state cleanup batch failed category={}",
@@ -42,12 +44,13 @@ class TokenCleanupJob(
         }
     }
 
-    private fun logResult(deletedTokens: Int, deletedSessions: Int) {
-        if (deletedTokens > 0 || deletedSessions > 0) {
+    private fun logResult(deletedTokens: Int, deletedSessions: Int, deletedPendingUsers: Int) {
+        if (deletedTokens > 0 || deletedSessions > 0 || deletedPendingUsers > 0) {
             logger.info(
-                "Authentication state cleanup completed: tokens={}, sessions={}",
+                "Authentication state cleanup completed: tokens={}, sessions={}, pendingUsers={}",
                 deletedTokens,
                 deletedSessions,
+                deletedPendingUsers,
             )
         }
     }

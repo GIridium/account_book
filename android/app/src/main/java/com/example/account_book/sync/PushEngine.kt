@@ -17,6 +17,9 @@ import com.example.account_book.network.model.v5.SetBudgetRequestDto
 import com.example.account_book.network.model.v5.TransactionResponseDto
 import com.example.account_book.network.model.v5.UpdateTransactionRequestDto
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.example.account_book.data.user.SyncAttemptState
 import retrofit2.Response
 import java.io.IOException
 import java.time.Instant
@@ -32,11 +35,20 @@ internal class PushEngine(
     private val currentAuthentication: (() -> PullAuthenticationState?)? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    suspend fun pushAvailable(): PushBatchResult {
+    private val pushMutex = Mutex()
+
+    suspend fun pushAvailable(): PushBatchResult = pushMutex.withLock {
+        requireCurrentIdentity()
+        dispatcher.recoverInterruptedAttempts(clock())
+        pushAvailableLocked()
+    }
+
+    private suspend fun pushAvailableLocked(): PushBatchResult {
         var completed = 0
         var conflictCount = 0
         var retryable = 0
         var permanent = 0
+        val failureCategories = mutableSetOf<String>()
         while (true) {
             requireCurrentIdentity()
             val operation = dispatcher.freezeNextReady(clock()) ?: break
@@ -48,6 +60,7 @@ internal class PushEngine(
                 }
                 is PushAttemptResult.Retryable -> {
                     dispatcher.recordRetryableFailure(operation.operationId, clock(), result.safeCategory)
+                    failureCategories += result.safeCategory
                     retryable += 1
                 }
                 is PushAttemptResult.PermanentFailure -> {
@@ -56,11 +69,12 @@ internal class PushEngine(
                         SyncOperationStatus.PERMANENT_FAILURE,
                         result.safeCategory,
                     )
+                    failureCategories += result.safeCategory
                     permanent += 1
                 }
             }
         }
-        return PushBatchResult(completed, conflictCount, retryable, permanent)
+        return PushBatchResult(completed, conflictCount, retryable, permanent, failureCategories)
     }
 
     private suspend fun pushOne(operation: SyncOperationEntity): PushAttemptResult {
@@ -309,7 +323,9 @@ internal class PushEngine(
                         val response = body as? ValidatedTransaction ?: error("INVALID_TRANSACTION_RESPONSE")
                         val localId = canonicalUuid(current.entityLocalId, "INVALID_TRANSACTION_ID")
                         val entity = requireNotNull(database.transactions().findByLocalId(localId))
-                        check(entity.bookKey == current.bookKey && entity.syncState != UserSyncState.PENDING_DELETE) {
+                        val successor = advanceUnsentSuccessor(database, current, response.version, response.remoteId)
+                        check(entity.bookKey == current.bookKey &&
+                            (entity.syncState != UserSyncState.PENDING_DELETE || successor?.operationType == SyncOperationType.DELETE)) {
                             "TRANSACTION_COMPLETION_MISMATCH"
                         }
                         check(
@@ -319,7 +335,7 @@ internal class PushEngine(
                                     createdAt = response.createdAt,
                                     serverVersion = response.version,
                                     lastMutationId = current.mutationId,
-                                    syncState = UserSyncState.SYNCED,
+                                    syncState = successor.pendingState(),
                                 ),
                             ) == 1,
                         ) { "TRANSACTION_COMPLETION_FAILED" }
@@ -331,14 +347,17 @@ internal class PushEngine(
                         val response = body as? ValidatedBudget ?: error("INVALID_BUDGET_RESPONSE")
                         val categoryCode = requireNotNull(current.categoryCode)
                         val entity = requireNotNull(database.budgets().find(current.bookKey, categoryCode))
-                        check(entity.syncState != UserSyncState.PENDING_DELETE) { "BUDGET_COMPLETION_MISMATCH" }
+                        val successor = advanceUnsentSuccessor(database, current, response.version, null)
+                        check(entity.syncState != UserSyncState.PENDING_DELETE || successor?.operationType == SyncOperationType.DELETE) {
+                            "BUDGET_COMPLETION_MISMATCH"
+                        }
                         check(
                             database.budgets().update(
                                 entity.copy(
                                     spentCents = response.spentCents,
                                     serverVersion = response.version,
                                     lastMutationId = current.mutationId,
-                                    syncState = UserSyncState.SYNCED,
+                                    syncState = successor.pendingState(),
                                 ),
                             ) == 1,
                         ) { "BUDGET_COMPLETION_FAILED" }
@@ -347,6 +366,88 @@ internal class PushEngine(
                 }
             }
         }
+    }
+
+    private suspend fun advanceUnsentSuccessor(
+        database: com.example.account_book.data.user.UserDatabase,
+        current: SyncOperationEntity,
+        confirmedVersion: Long,
+        remoteId: Long?,
+    ): SyncOperationEntity? {
+        val pending = database.syncOperations().findForEntity(current.entityType, current.entityLocalId, current.bookKey)
+        check(pending.firstOrNull()?.operationId == current.operationId) { "OUTBOX_COMPLETION_ORDER" }
+        check(pending.size in 1..2) { "OUTBOX_SUCCESSOR_MISMATCH" }
+        val successor = pending.drop(1).firstOrNull() ?: return null
+        check(
+            current.operationType in setOf(SyncOperationType.CREATE, SyncOperationType.UPDATE) &&
+                successor.sequence > current.sequence &&
+                successor.attemptState == SyncAttemptState.NEVER_ATTEMPTED &&
+                successor.status == SyncOperationStatus.PENDING &&
+                successor.expectedVersion == current.expectedVersion &&
+                successor.operationType in setOf(SyncOperationType.UPDATE, SyncOperationType.DELETE),
+        ) { "OUTBOX_SUCCESSOR_MISMATCH" }
+        // Advance only an unsent local successor using this exact predecessor's acknowledgement.
+        // Never adopt a version from an unrelated Pull or alter a previously sent request.
+        val advanced = when {
+            current.operationType == SyncOperationType.CREATE &&
+                successor.operationType == SyncOperationType.DELETE &&
+                current.entityType == SyncEntityType.TRANSACTION -> {
+                val confirmedRemoteId = requireNotNull(remoteId) { "TRANSACTION_REMOTE_ID_REQUIRED" }
+                val localId = canonicalUuid(current.entityLocalId, "INVALID_TRANSACTION_ID")
+                val entity = requireNotNull(database.transactions().findByLocalId(localId))
+                check(entity.syncState == UserSyncState.PENDING_DELETE) { "OUTBOX_SUCCESSOR_MISMATCH" }
+                successor.copy(
+                    expectedVersion = confirmedVersion,
+                    knownRemoteId = confirmedRemoteId,
+                    normalizedTargetState = NormalizedTransactionTarget.delete(
+                        entity.copy(remoteId = confirmedRemoteId, serverVersion = confirmedVersion),
+                        confirmedSynced = true,
+                    ),
+                    deleteWasConfirmedSynced = true,
+                    deleteRemoteIdEvidence = confirmedRemoteId,
+                )
+            }
+            current.operationType == SyncOperationType.CREATE &&
+                successor.operationType == SyncOperationType.DELETE &&
+                current.entityType == SyncEntityType.BUDGET -> {
+                val categoryCode = requireNotNull(successor.categoryCode) { "BUDGET_CATEGORY_REQUIRED" }
+                successor.copy(
+                    expectedVersion = confirmedVersion,
+                    knownRemoteId = null,
+                    normalizedTargetState = NormalizedBudgetTarget.delete(
+                        successor.bookKey,
+                        categoryCode,
+                        confirmed = true,
+                    ),
+                    deleteWasConfirmedSynced = true,
+                    deleteRemoteIdEvidence = null,
+                )
+            }
+            else -> successor.copy(expectedVersion = confirmedVersion, knownRemoteId = remoteId)
+        }
+        when {
+            advanced.operationType == SyncOperationType.DELETE && advanced.entityType == SyncEntityType.TRANSACTION -> {
+                val confirmedRemoteId = requireNotNull(advanced.deleteRemoteIdEvidence ?: advanced.knownRemoteId) {
+                    "TRANSACTION_REMOTE_ID_REQUIRED"
+                }
+                DeleteTarget.parseTransaction(advanced.normalizedTargetState, advanced, confirmedRemoteId)
+            }
+            advanced.operationType == SyncOperationType.DELETE && advanced.entityType == SyncEntityType.BUDGET ->
+                DeleteTarget.parseBudget(
+                    advanced.normalizedTargetState,
+                    advanced,
+                    requireNotNull(advanced.categoryCode) { "BUDGET_CATEGORY_REQUIRED" },
+                )
+        }
+        check(database.syncOperations().update(advanced) == 1) { "OUTBOX_SUCCESSOR_UPDATE_FAILED" }
+        return advanced
+    }
+
+    private fun SyncOperationEntity?.pendingState(): UserSyncState = when (this?.operationType) {
+        null -> UserSyncState.SYNCED
+        SyncOperationType.UPDATE -> UserSyncState.PENDING_UPDATE
+        SyncOperationType.DELETE -> UserSyncState.PENDING_DELETE
+        SyncOperationType.CREATE -> error("OUTBOX_SUCCESSOR_MISMATCH")
     }
 
     private suspend fun completeDeleteResponse(
@@ -513,7 +614,7 @@ internal class PushEngine(
 
 }
 
-private class TransactionTarget(
+internal class TransactionTarget(
     val bookKey: String,
     val amountCents: Long,
     val categoryCode: String,
@@ -543,7 +644,7 @@ private class TransactionTarget(
     }
 }
 
-private class BudgetTarget(val bookKey: String, val categoryCode: String, val limitCents: Long) {
+internal class BudgetTarget(val bookKey: String, val categoryCode: String, val limitCents: Long) {
     companion object {
         fun parse(value: String): BudgetTarget {
             val fields = FrozenFields.parse(value, "budget-v1", listOf("bookKey", "categoryCode", "limit"))
@@ -555,7 +656,7 @@ private class BudgetTarget(val bookKey: String, val categoryCode: String, val li
 }
 
 internal object DeleteTarget {
-    fun parseTransaction(value: String, operation: SyncOperationEntity, remoteId: Long) {
+    fun parseTransaction(value: String, operation: SyncOperationEntity, remoteId: Long?) {
         val fields = FrozenFields.parse(
             value,
             "transaction-delete-v1",

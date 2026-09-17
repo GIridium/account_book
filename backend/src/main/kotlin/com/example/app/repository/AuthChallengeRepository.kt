@@ -34,4 +34,6 @@ interface AuthChallengeRepository : JpaRepository<AuthChallengeEntity, UUID> {
         userId: Long,
         type: AuthChallengeType,
     ): List<AuthChallengeEntity>
+
+    fun deleteAllByUser_Id(userId: Long)
 }

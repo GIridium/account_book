@@ -12,6 +12,8 @@ import com.example.account_book.auth.AuthState
 import com.example.account_book.auth.BootstrapCoordinator
 import com.example.account_book.auth.LogoutCoordinator
 import com.example.account_book.auth.TokenCoordinator
+import com.example.account_book.auth.hasValidatedInternet
+import com.example.account_book.auth.networkStatePermissionConfigurationError
 import com.example.account_book.data.user.UserDatabaseManager
 import com.example.account_book.network.client.ApiClientFactory
 import com.example.account_book.network.client.ControlledApiClients
@@ -102,6 +104,7 @@ internal class AppContainer(
     private val connectivityObserver = AndroidConnectivityObserver(applicationContext)
     private val connectivityManager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private var networkCallbackRegistered = false
+    private var observedDefaultNetwork: Network? = null
     @Volatile private var activeRuntime: PersonalBookRuntime? = null
     private val tokenCoordinator = TokenCoordinator()
     private val credentialStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -251,6 +254,7 @@ internal class AppContainer(
             runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
         }
+        observedDefaultNetwork = null
         applicationScope.cancel()
         refreshScope.cancel()
         synchronized(this) {
@@ -274,19 +278,20 @@ internal class AppContainer(
             connectivityManager.registerDefaultNetworkCallback(networkCallback)
             networkCallbackRegistered = true
         } catch (_: SecurityException) {
-            activeRuntime?.sync?.networkChanged(connectivityObserver.isOnline())
+            networkStatePermissionConfigurationError()
         }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            activeRuntime?.sync?.networkChanged(online)
+            observedDefaultNetwork = network
+            activeRuntime?.sync?.networkChanged(capabilities.hasValidatedInternet())
         }
 
         override fun onLost(network: Network) {
-            activeRuntime?.sync?.networkChanged(connectivityObserver.isOnline())
+            if (observedDefaultNetwork != null && observedDefaultNetwork != network) return
+            observedDefaultNetwork = null
+            activeRuntime?.sync?.networkChanged(false)
         }
     }
 

@@ -85,6 +85,8 @@ internal class PullEngine(
         block()
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (failure: SyncRefreshFailure) {
+        PullEntityResult.Failed(failure.category)
     } catch (_: IOException) {
         PullEntityResult.Failed("TRANSPORT_FAILURE")
     } catch (_: Exception) {
@@ -113,7 +115,11 @@ internal class PullEngine(
     private fun <T> successfulBody(response: Response<List<T>>): List<T> {
         if (!response.isSuccessful) {
             response.errorBody()?.close()
-            throw IllegalStateException("SNAPSHOT_HTTP_REJECTED")
+            throw SyncRefreshFailure(when (response.code()) {
+                401, 403 -> "AUTHENTICATION_REQUIRED"
+                in 500..599 -> "SERVICE_FAILURE"
+                else -> "SNAPSHOT_REJECTED"
+            })
         }
         return requireNotNull(response.body()) { "SNAPSHOT_BODY_REQUIRED" }
     }

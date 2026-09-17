@@ -78,6 +78,204 @@ class SnapshotMergeInstrumentedTest {
     }
 
     @Test
+    fun frozenUpdateWithQueuedEditPreservesLatestEntityAndQueueOnEqualSnapshot() = runBlocking {
+        val database = database()
+        val local = localTransaction(
+            LOCAL_UPDATE,
+            42L,
+            CLIENT_2,
+            UserSyncState.PENDING_UPDATE,
+            4L,
+        ).copy(amountCents = 99_999L)
+        database.transactions().insert(local)
+        val frozen = operation(local, SyncOperationType.UPDATE, 4L, false, null).copy(
+            attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT,
+            status = SyncOperationStatus.RETRYABLE_FAILURE,
+            retryCount = 1,
+            nextAttemptAt = Long.MAX_VALUE,
+        )
+        val successor = operation(local, SyncOperationType.UPDATE, 4L, false, null).copy(
+            operationId = UUID.fromString("00000000-0000-4000-8000-0000000002aa"),
+            mutationId = UUID.fromString("00000000-0000-4000-8000-0000000002bb"),
+            normalizedTargetState = "successor-target",
+        )
+        database.syncOperations().insert(frozen)
+        database.syncOperations().insert(successor)
+
+        val summary = merger().mergeTransactions(
+            transactionEnvelope(
+                listOf(
+                    transaction(42L, CLIENT_2, 4L, 12_345L),
+                    transaction(41L, CLIENT_1, 1L, 77_777L),
+                ),
+            ),
+        )
+
+        assertEquals(1, summary.preserved)
+        assertEquals(1, summary.inserted)
+        assertEquals(local, database.transactions().findByLocalId(local.localId))
+        assertEquals(
+            77_777L,
+            database.transactions().findByBook(PERSONAL)
+                .single { it.clientTransactionId == UUID.fromString(CLIENT_1) }
+                .amountCents,
+        )
+        val queued = database.syncOperations().findForEntity(
+            SyncEntityType.TRANSACTION,
+            local.localId.toString(),
+            PERSONAL,
+        )
+        assertEquals(listOf(frozen.operationId, successor.operationId), queued.map { it.operationId })
+        assertEquals(listOf(frozen.mutationId, successor.mutationId), queued.map { it.mutationId })
+        assertEquals(listOf(4L, 4L), queued.map { it.expectedVersion })
+        assertEquals(listOf("controlled-target", "successor-target"), queued.map { it.normalizedTargetState })
+
+        val illegalThird = successor.copy(
+            operationId = UUID.fromString("00000000-0000-4000-8000-0000000002cc"),
+            mutationId = UUID.fromString("00000000-0000-4000-8000-0000000002dd"),
+            normalizedTargetState = "illegal-third-target",
+        )
+        database.syncOperations().insert(illegalThird)
+        val invalidMerge = runCatching {
+            merger().mergeTransactions(
+                transactionEnvelope(
+                    listOf(
+                        transaction(42L, CLIENT_2, 4L, 12_345L),
+                        transaction(47L, CLIENT_3, 1L, 88_888L),
+                    ),
+                ),
+            )
+        }
+        assertTrue(invalidMerge.isFailure)
+        assertFalse(database.transactions().findByBook(PERSONAL).any { it.remoteId == 47L })
+    }
+
+    @Test
+    fun ownFrozenUpdateSnapshotPreservesLatestEntityAndQueueWithoutConflict() = runBlocking {
+        val database = database()
+        val successorMutation = UUID.fromString("00000000-0000-4000-8000-0000000003bb")
+        val local = localTransaction(LOCAL_UPDATE, 42L, CLIENT_2, UserSyncState.PENDING_UPDATE, 4L).copy(
+            amountCents = 99_999L,
+            lastMutationId = successorMutation,
+        )
+        database.transactions().insert(local)
+        val frozen = operation(local, SyncOperationType.UPDATE, 4L, false, null).copy(
+            normalizedTargetState = transactionTarget(12_345L),
+            attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT,
+            status = SyncOperationStatus.RETRYABLE_FAILURE,
+            nextAttemptAt = Long.MAX_VALUE,
+        )
+        val successor = operation(local, SyncOperationType.UPDATE, 4L, false, null).copy(
+            operationId = UUID.fromString("00000000-0000-4000-8000-0000000003aa"),
+            mutationId = successorMutation,
+            normalizedTargetState = transactionTarget(99_999L),
+        )
+        database.syncOperations().insert(frozen)
+        database.syncOperations().insert(successor)
+
+        val summary = merger().mergeTransactions(
+            transactionEnvelope(listOf(transaction(42L, CLIENT_2, 5L, 12_345L))),
+        )
+
+        assertEquals(0, summary.conflicts)
+        assertEquals(1, summary.preserved)
+        assertEquals(local, database.transactions().findByLocalId(local.localId))
+        assertTrue(database.conflicts().findByBook(PERSONAL).isEmpty())
+        val queued = database.syncOperations().findForEntity(
+            SyncEntityType.TRANSACTION,
+            local.localId.toString(),
+            PERSONAL,
+        )
+        assertEquals(listOf(frozen.operationId, successor.operationId), queued.map { it.operationId })
+        assertEquals(listOf(frozen.mutationId, successor.mutationId), queued.map { it.mutationId })
+        assertEquals(listOf(4L, 4L), queued.map { it.expectedVersion })
+        assertEquals(listOf(transactionTarget(12_345L), transactionTarget(99_999L)), queued.map { it.normalizedTargetState })
+
+        val conflictSummary = merger().mergeTransactions(
+            transactionEnvelope(
+                listOf(
+                    transaction(
+                        42L,
+                        CLIENT_2,
+                        5L,
+                        88_888L,
+                        lastMutationId = REMOTE_MUTATION_ID,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(1, conflictSummary.conflicts)
+        assertEquals(UserSyncState.CONFLICT, database.transactions().findByLocalId(local.localId)?.syncState)
+        val conflictedQueue = database.syncOperations().findForEntity(
+            SyncEntityType.TRANSACTION,
+            local.localId.toString(),
+            PERSONAL,
+        )
+        assertEquals(listOf(frozen.operationId, successor.operationId), conflictedQueue.map { it.operationId })
+        assertEquals(listOf(frozen.mutationId, successor.mutationId), conflictedQueue.map { it.mutationId })
+        assertEquals(listOf(transactionTarget(12_345L), transactionTarget(99_999L)), conflictedQueue.map { it.normalizedTargetState })
+        assertEquals(SyncOperationStatus.BLOCKED_CONFLICT, conflictedQueue.first().status)
+        assertEquals(SyncOperationStatus.PENDING, conflictedQueue.last().status)
+    }
+
+    @Test
+    fun pendingBudgetUpdateUsesCompositeOutboxIdentity() = runBlocking {
+        val database = database()
+        val successorMutation = UUID.fromString("00000000-0000-4000-8000-0000000004bb")
+        val local = localBudget(CATEGORY, UserSyncState.PENDING_UPDATE, 4L).copy(
+            limitCents = 60_000L,
+            lastMutationId = successorMutation,
+        )
+        database.budgets().insert(local)
+        val frozen = SyncOperationEntity(
+            operationId = UUID.fromString("00000000-0000-4000-8000-0000000004a1"),
+            entityType = SyncEntityType.BUDGET,
+            entityLocalId = "$PERSONAL|$CATEGORY",
+            knownRemoteId = null,
+            bookKey = PERSONAL,
+            categoryCode = CATEGORY,
+            operationType = SyncOperationType.UPDATE,
+            mutationId = UUID.fromString(MUTATION_ID),
+            expectedVersion = 4L,
+            normalizedTargetState = NormalizedBudgetTarget.state(PERSONAL, CATEGORY, 50_000L),
+            attemptState = SyncAttemptState.MAY_HAVE_BEEN_SENT,
+            status = SyncOperationStatus.RETRYABLE_FAILURE,
+            retryCount = 1,
+            nextAttemptAt = Long.MAX_VALUE,
+            lastErrorCategory = null,
+            safeErrorCategory = "TRANSPORT_FAILURE",
+            deleteWasConfirmedSynced = false,
+            deleteRemoteIdEvidence = null,
+        )
+        val successor = frozen.copy(
+            sequence = 0L,
+            operationId = UUID.fromString("00000000-0000-4000-8000-0000000004a2"),
+            mutationId = successorMutation,
+            normalizedTargetState = NormalizedBudgetTarget.state(PERSONAL, CATEGORY, 60_000L),
+            attemptState = SyncAttemptState.NEVER_ATTEMPTED,
+            status = SyncOperationStatus.PENDING,
+            retryCount = 0,
+            nextAttemptAt = null,
+            safeErrorCategory = null,
+        )
+        database.syncOperations().insert(frozen)
+        database.syncOperations().insert(successor)
+
+        val summary = merger().mergeBudgets(budgetEnvelope(listOf(budget(5L, 50_000L))))
+
+        assertEquals(0, summary.conflicts)
+        assertEquals(1, summary.preserved)
+        assertEquals(local, database.budgets().find(PERSONAL, CATEGORY))
+        val queued = database.syncOperations().findForEntity(
+            SyncEntityType.BUDGET,
+            "$PERSONAL|$CATEGORY",
+            PERSONAL,
+        )
+        assertEquals(listOf(frozen.mutationId, successor.mutationId), queued.map { it.mutationId })
+        assertEquals(listOf(4L, 4L), queued.map { it.expectedVersion })
+    }
+
+    @Test
     fun completeSnapshotsInsertAndUpdateWithoutCreatingOutbox() = runBlocking {
         val database = database()
         val merger = merger()
@@ -96,7 +294,34 @@ class SnapshotMergeInstrumentedTest {
     }
 
     @Test
+    fun sameBudgetVersionAcceptsChangedDerivedSpentWithoutChangingVersionedContent() = runBlocking {
+        val database = database()
+        database.budgets().insert(localBudget(CATEGORY, UserSyncState.SYNCED, 1L))
+
+        val summary = merger().mergeBudgets(
+            budgetEnvelope(listOf(budget(1L, 50_000L).copy(spentCents = 2_500L))),
+        )
+
+        assertEquals(1, summary.updated)
+        val merged = requireNotNull(database.budgets().find(PERSONAL, CATEGORY))
+        assertEquals(1L, merged.serverVersion)
+        assertEquals(50_000L, merged.limitCents)
+        assertEquals(UUID.fromString(MUTATION_ID), merged.lastMutationId)
+        assertEquals(2_500L, merged.spentCents)
+        assertEquals(emptyList<SyncOperationEntity>(), database.syncOperations().findAllBySequence())
+    }
+
+    @Test
     fun pendingAndConflictBranchesArePreservedAndStrictMissingDeleteCompletes() = runBlocking {
+        assertPendingAndConflictPreservation(manual = false)
+    }
+
+    @Test
+    fun manualRefreshPreservesPendingAndConflictBranches() = runBlocking {
+        assertPendingAndConflictPreservation(manual = true)
+    }
+
+    private suspend fun assertPendingAndConflictPreservation(manual: Boolean) {
         val database = database()
         val create = localTransaction(LOCAL_CREATE, null, CLIENT_1, UserSyncState.PENDING_CREATE, 0L)
         val update = localTransaction(LOCAL_UPDATE, 42L, CLIENT_2, UserSyncState.PENDING_UPDATE, 4L)
@@ -109,7 +334,7 @@ class SnapshotMergeInstrumentedTest {
         database.syncOperations().insert(operation(delete, SyncOperationType.DELETE, 5L, true, 43L))
         database.syncOperations().insert(operation(unprovenDelete, SyncOperationType.DELETE, 5L, false, null))
 
-        val summary = merger().mergeTransactions(
+        suspend fun merge() = merger().mergeTransactions(
             transactionEnvelope(
                 listOf(
                     transaction(42L, CLIENT_2, 4L, update.amountCents),
@@ -117,6 +342,13 @@ class SnapshotMergeInstrumentedTest {
                 ),
             ),
         )
+        val summary = if (manual) {
+            val coordinator = SyncCoordinator(
+                pushTask = PushTask { PushBatchResult(0, 0, 0, 0) },
+                pullTask = PullTask { PullBatchResult(PullEntityResult.Completed(merge()), PullEntityResult.Skipped) },
+            )
+            (coordinator.synchronize(SyncTrigger.MANUAL_REFRESH).pull.transactions as PullEntityResult.Completed).summary
+        } else merge()
 
         assertEquals(UserSyncState.PENDING_CREATE, database.transactions().findByLocalId(create.localId)?.syncState)
         assertEquals(UserSyncState.PENDING_UPDATE, database.transactions().findByLocalId(update.localId)?.syncState)
@@ -364,6 +596,7 @@ class SnapshotMergeInstrumentedTest {
         clientId: String,
         version: Long,
         amountCents: Long,
+        lastMutationId: String = MUTATION_ID,
     ) = TransactionResponseDto(
         id = id,
         bookKey = PERSONAL,
@@ -377,7 +610,7 @@ class SnapshotMergeInstrumentedTest {
         date = "2026-08-27",
         createdAt = "2026-08-27T00:00:00Z",
         version = version,
-        lastMutationId = UUID.fromString(MUTATION_ID),
+        lastMutationId = UUID.fromString(lastMutationId),
     )
 
     private fun budget(version: Long, limitCents: Long) = BudgetResponseDto(
@@ -450,6 +683,16 @@ class SnapshotMergeInstrumentedTest {
     private fun budgetDeleteTarget(categoryCode: String, confirmed: Boolean): String =
         "budget-delete-v1" + field("bookKey", PERSONAL) + field("categoryCode", categoryCode) +
             field("confirmedSynced", confirmed.toString())
+
+    private fun transactionTarget(amountCents: Long): String =
+        "transaction-v1" +
+            field("bookKey", PERSONAL) +
+            field("amount", "${amountCents / 100}.${(amountCents % 100).toString().padStart(2, '0')}") +
+            field("categoryCode", CATEGORY) +
+            field("type", CategoryType.EXPENSE.name) +
+            field("remark", "") +
+            field("merchant", "") +
+            field("date", "2026-08-27")
 
     private fun field(name: String, value: String): String = "|$name=${value.length}:$value"
 
@@ -528,6 +771,7 @@ class SnapshotMergeInstrumentedTest {
         const val LOCAL_CONFLICT = "00000000-0000-4000-8000-000000000835"
         const val LOCAL_MISSING_UPDATE = "00000000-0000-4000-8000-000000000836"
         const val MUTATION_ID = "00000000-0000-4000-8000-000000000841"
+        const val REMOTE_MUTATION_ID = "00000000-0000-4000-8000-000000000842"
         const val PERSONAL = "personal"
         const val CATEGORY = "expense.food"
         const val SECOND_CATEGORY = "expense.transport"

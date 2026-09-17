@@ -1,6 +1,13 @@
 package com.example.account_book.ui.business
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import com.example.account_book.data.user.CategoryType
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.account_book.AddTransactionScreen
 import com.example.account_book.data.user.CategoryRefreshState
@@ -38,6 +50,7 @@ import com.example.account_book.ui.sync.SyncUiEvent
 import com.example.account_book.ui.sync.SyncUiState
 import java.util.UUID
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PersonalBookRoot(
     runtime: PersonalBookRuntime,
@@ -59,7 +72,14 @@ internal fun PersonalBookRoot(
     } else {
         AuthUiState()
     }
-    val snackbar = remember { SnackbarHostState() }
+    val refreshing by model.refreshing.collectAsStateWithLifecycle()
+    val refreshNotice by model.refreshNotice.collectAsStateWithLifecycle()
+    val snackbar = remember(runtime) { SnackbarHostState() }
+    LaunchedEffect(refreshNotice) {
+        refreshNotice?.let {
+            try { snackbar.showSnackbar(it) } finally { model.clearRefreshNotice() }
+        }
+    }
     var destination by remember { mutableStateOf(ProductDestination.HOME) }
     var showIssues by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
@@ -69,9 +89,21 @@ internal fun PersonalBookRoot(
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
 
     LaunchedEffect(model) { model.start() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(model, lifecycleOwner, destination) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.reloadFromCurrentUserRoom()
+            while (true) {
+                model.refreshBudgetMonth()
+                delay(1_000L)
+            }
+        }
+    }
     LaunchedEffect(model) {
         model.syncEvents.collect { event ->
-            if (event is SyncUiEvent.Completed) snackbar.showSnackbar("数据已更新")
+            if (event is SyncUiEvent.Completed) {
+                model.reloadFromCurrentUserRoom()
+            }
         }
     }
     LaunchedEffect(showIssues) { if (showIssues) conflicts.load() }
@@ -115,17 +147,22 @@ internal fun PersonalBookRoot(
         },
         bottomBar = { ProductNavigationBar(destination) { destination = it; showSecurity = false } },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            SyncStatusHost(syncState, onOpenIssues = { showIssues = true })
+        val page: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize().then(
+            if (destination == ProductDestination.HOME || (destination == ProductDestination.PROFILE && !showSecurity))
+                Modifier.verticalScroll(rememberScrollState()) else Modifier,
+        ).padding(horizontal = 16.dp)) {
             authUiState.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             when (state.categoryState) {
-                CategoryRefreshState.STALE -> Text("分类暂时无法更新")
                 CategoryRefreshState.UNAVAILABLE -> Text("分类暂不可用；可以查看已有数据，请稍后重试")
                 else -> Unit
             }
             when (destination) {
-                ProductDestination.HOME -> HomeScreen(state) { addTransaction = true }
+                ProductDestination.HOME -> {
+                    SyncStatusHost(syncState, onOpenIssues = { showIssues = true })
+                    HomeScreen(state) { addTransaction = true }
+                }
                 ProductDestination.TRANSACTIONS -> TransactionScreen(
                     state,
                     onAdd = { addTransaction = true },
@@ -158,9 +195,29 @@ internal fun PersonalBookRoot(
                         onShowLogout = authViewModel?.let { it::showOnlineLogout } ?: onLogout,
                         onCurrentDeviceLogout = authViewModel?.let { it::logoutCurrentDevice } ?: onLogout,
                         onDismissLogout = authViewModel?.let { it::dismissOnlineLogout } ?: {},
+                        onRetryAccountSummary = authViewModel?.let { viewModel ->
+                            { viewModel.retryAccountSummary(runtime.canonicalOwner) }
+                        } ?: {},
                     )
                 }
             }
+        }
+        }
+        if (showSecurity) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(padding)) { page() }
+        } else {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val refreshAccount = destination == ProductDestination.PROFILE
+                    model.refresh {
+                        if (refreshAccount) authViewModel?.refreshAccountSummary(runtime.canonicalOwner)
+                    }
+                },
+                modifier = Modifier.fillMaxSize().padding(padding).testTag("main-pull-refresh")
+                    .semantics { stateDescription = if (refreshing) "正在刷新" else "刷新空闲" },
+            ) { page() }
         }
     }
 
@@ -177,15 +234,16 @@ internal fun PersonalBookRoot(
             activeCategories,
             transaction,
             onSave = {
-                model.updateTransaction(transaction.localId, transaction.serverVersion, it)
+                model.updateTransaction(transaction, it)
                 editingTransaction = null
             },
             onDismiss = { editingTransaction = null },
         )
     }
-    if (addBudget && activeCategories.isNotEmpty()) {
+    val expenseCategories = activeCategories.filter { it.type == CategoryType.EXPENSE }
+    if (addBudget && expenseCategories.isNotEmpty()) {
         BudgetEditDialog(
-            activeCategories,
+            expenseCategories,
             onSave = { code, cents ->
                 model.saveBudget(code, cents, state.budgets.firstOrNull { it.categoryCode == code }?.serverVersion)
                 addBudget = false
@@ -194,7 +252,7 @@ internal fun PersonalBookRoot(
         )
     }
     editingBudget?.let { budget ->
-        val category = activeCategories.firstOrNull { it.code == budget.categoryCode }
+        val category = expenseCategories.firstOrNull { it.code == budget.categoryCode }
         if (category != null) {
             BudgetEditDialog(
                 categories = listOf(category),

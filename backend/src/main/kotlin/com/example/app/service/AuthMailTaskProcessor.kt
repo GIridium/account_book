@@ -32,7 +32,7 @@ class AuthMailTaskProcessor(
                     AuthMailTaskType.VERIFICATION_RESEND -> AccountStatus.PENDING_VERIFICATION
                     AuthMailTaskType.PASSWORD_RESET -> AccountStatus.ACTIVE
                 }
-                val user = users.findByEmailNormalized(task.emailNormalized)
+                val user = users.findByEmailNormalizedForUpdate(task.emailNormalized)
                     ?.takeIf { it.accountStatus == requiredStatus }
                     ?: return@execute null
                 val challengeType = when (task.type) {

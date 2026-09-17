@@ -77,7 +77,7 @@ class SyncUiStateTest {
             pushTask = PushTask { pushSuccess() },
         )
         coordinator.synchronize(SyncTrigger.NETWORK_RECOVERED)
-        assertSame(SyncUiState.PartialFailure, coordinator.state.value)
+        assertTrue((coordinator.state.value as SyncUiState.PartialFailure).hasPersistentIssue.not())
     }
 
     @Test
@@ -129,7 +129,7 @@ class SyncUiStateTest {
 
         coordinator.synchronize(SyncTrigger.AUTHENTICATED)
 
-        assertSame(SyncUiState.Failed, coordinator.state.value)
+        assertTrue((coordinator.state.value as SyncUiState.Failed).hasPersistentIssue.not())
     }
 
     @Test
@@ -305,7 +305,7 @@ class SyncUiStateTest {
             assertSame(SyncUiState.Idle, coordinator.state.value)
             assertFalse(releaseSummary.isCompleted)
             releaseSummary.complete(Unit)
-            cycle.await()
+            assertTrue(runCatching { cycle.await() }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
             kotlinx.coroutines.yield()
 
             assertSame(SyncUiState.Idle, coordinator.state.value)

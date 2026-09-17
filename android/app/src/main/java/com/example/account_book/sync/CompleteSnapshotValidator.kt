@@ -16,7 +16,7 @@ internal class CompleteSnapshotValidator {
         categories: Map<String, CategoryType>,
     ): PreparedTransactionSnapshot {
         require(request.entityType == SyncEntityType.TRANSACTION) { "SNAPSHOT_ENTITY_TYPE_MISMATCH" }
-        require(categories.isNotEmpty()) { "CATEGORY_SCOPE_UNAVAILABLE" }
+        if (body.isNotEmpty()) require(categories.isNotEmpty()) { "CATEGORY_SCOPE_UNAVAILABLE" }
         val remoteIds = HashSet<Long>(body.size)
         val clientIds = HashSet<String>(body.size)
         val items = body.map { dto ->
@@ -57,7 +57,7 @@ internal class CompleteSnapshotValidator {
         categoryCodes: Set<String>,
     ): PreparedBudgetSnapshot {
         require(request.entityType == SyncEntityType.BUDGET) { "SNAPSHOT_ENTITY_TYPE_MISMATCH" }
-        require(categoryCodes.isNotEmpty()) { "CATEGORY_SCOPE_UNAVAILABLE" }
+        if (body.isNotEmpty()) require(categoryCodes.isNotEmpty()) { "CATEGORY_SCOPE_UNAVAILABLE" }
         val identities = HashSet<String>(body.size)
         val items = body.map { dto ->
             require(dto.bookKey == request.bookKey) { "SNAPSHOT_BOOK_SCOPE_MISMATCH" }
@@ -101,9 +101,8 @@ internal class CompleteSnapshotValidator {
     }
 
     private fun parseInstant(value: String): Instant = try {
-        val parsed = Instant.parse(value)
-        require(parsed.toString() == value) { "INVALID_TRANSACTION_CREATED_AT" }
-        parsed
+        // Server JSON may trim trailing fractional zeros without changing the instant.
+        Instant.parse(value)
     } catch (_: Exception) {
         throw IllegalArgumentException("INVALID_TRANSACTION_CREATED_AT")
     }

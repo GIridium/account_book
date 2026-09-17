@@ -12,6 +12,7 @@ internal class BusinessUiState(
     val categoryState: CategoryRefreshState = CategoryRefreshState.UNAVAILABLE,
     val notice: String? = null,
     val submitting: Boolean = false,
+    val budgetMonth: java.time.YearMonth = java.time.YearMonth.now(java.time.ZoneId.of("Asia/Shanghai")),
 ) {
     val canWrite get() = categories.any { it.isActive }
     fun categoryName(code: String): String = categories.firstOrNull { it.code == code }?.name ?: "分类暂不可用"

@@ -115,18 +115,38 @@ internal class SnapshotMerger(
                         }
                     }
                     UserSyncState.PENDING_UPDATE -> {
-                        val operation = requireSingleOperation(database, SyncEntityType.TRANSACTION, local.localId.toString(), bookKey)
+                        val operation = requirePendingOperations(
+                            database,
+                            SyncEntityType.TRANSACTION,
+                            local.localId.toString(),
+                            bookKey,
+                            local.syncState,
+                        ).first()
                         check(remote.version >= operation.expectedVersion) { "STALE_TRANSACTION_SNAPSHOT" }
                         if (remote.version > operation.expectedVersion) {
-                            persistConflict(database, local, operation, ConflictType.VERSION_CONFLICT, remote.version)
-                            conflicts += 1
+                            if (operation.matchesOwnAcknowledgedUpdate(remote)) {
+                                preserved += 1
+                            } else {
+                                persistConflict(database, local, operation, ConflictType.VERSION_CONFLICT, remote.version)
+                                conflicts += 1
+                            }
                         } else {
                             preserved += 1
                         }
                     }
-                    UserSyncState.LOCAL_ONLY,
                     UserSyncState.PENDING_CREATE,
                     UserSyncState.PENDING_DELETE,
+                    -> {
+                        requirePendingOperations(
+                            database,
+                            SyncEntityType.TRANSACTION,
+                            local.localId.toString(),
+                            bookKey,
+                            local.syncState,
+                        )
+                        preserved += 1
+                    }
+                    UserSyncState.LOCAL_ONLY,
                     UserSyncState.CONFLICT,
                     -> preserved += 1
                 }
@@ -141,15 +161,23 @@ internal class SnapshotMerger(
                     deleted += 1
                 }
                 UserSyncState.PENDING_UPDATE -> {
-                    val operation = requireSingleOperation(database, SyncEntityType.TRANSACTION, local.localId.toString(), bookKey)
+                    val operation = requirePendingOperations(
+                        database,
+                        SyncEntityType.TRANSACTION,
+                        local.localId.toString(),
+                        bookKey,
+                        local.syncState,
+                    ).first()
                     persistConflict(database, local, operation, ConflictType.REMOTE_DELETED, null)
                     conflicts += 1
                 }
                 UserSyncState.PENDING_DELETE -> {
-                    val operations = database.syncOperations().findForEntity(
+                    val operations = requirePendingOperations(
+                        database,
                         SyncEntityType.TRANSACTION,
                         local.localId.toString(),
                         bookKey,
+                        local.syncState,
                     )
                     val remoteId = local.remoteId
                     val operation = operations.singleOrNull()
@@ -174,8 +202,17 @@ internal class SnapshotMerger(
                         preserved += 1
                     }
                 }
+                UserSyncState.PENDING_CREATE -> {
+                    requirePendingOperations(
+                        database,
+                        SyncEntityType.TRANSACTION,
+                        local.localId.toString(),
+                        bookKey,
+                        local.syncState,
+                    )
+                    preserved += 1
+                }
                 UserSyncState.LOCAL_ONLY,
-                UserSyncState.PENDING_CREATE,
                 UserSyncState.CONFLICT,
                 -> preserved += 1
             }
@@ -211,8 +248,16 @@ internal class SnapshotMerger(
                     UserSyncState.SYNCED -> {
                         check(remote.version >= local.serverVersion) { "STALE_BUDGET_SNAPSHOT" }
                         if (remote.version == local.serverVersion) {
-                            check(local.sameContent(remote)) { "CONTRADICTORY_BUDGET_VERSION" }
-                            preserved += 1
+                            check(local.sameVersionedContent(remote)) { "CONTRADICTORY_BUDGET_VERSION" }
+                            if (local.spentCents == remote.spentCents) {
+                                preserved += 1
+                            } else {
+                                check(
+                                    database.budgets().update(local.copy(spentCents = remote.spentCents)) == 1,
+                                ) { "BUDGET_DERIVED_SPENT_UPDATE_FAILED" }
+                                observer.afterWrite()
+                                updated += 1
+                            }
                         } else {
                             check(database.budgets().update(remote.toEntity(bookKey)) == 1) {
                                 "BUDGET_MERGE_UPDATE_FAILED"
@@ -222,18 +267,38 @@ internal class SnapshotMerger(
                         }
                     }
                     UserSyncState.PENDING_UPDATE -> {
-                        val operation = requireSingleOperation(database, SyncEntityType.BUDGET, remote.categoryCode, bookKey)
+                        val operation = requirePendingOperations(
+                            database,
+                            SyncEntityType.BUDGET,
+                            "$bookKey|${remote.categoryCode}",
+                            bookKey,
+                            local.syncState,
+                        ).first()
                         check(remote.version >= operation.expectedVersion) { "STALE_BUDGET_SNAPSHOT" }
                         if (remote.version > operation.expectedVersion) {
-                            persistConflict(database, local, operation, ConflictType.VERSION_CONFLICT, remote.version)
-                            conflicts += 1
+                            if (operation.matchesOwnAcknowledgedUpdate(remote)) {
+                                preserved += 1
+                            } else {
+                                persistConflict(database, local, operation, ConflictType.VERSION_CONFLICT, remote.version)
+                                conflicts += 1
+                            }
                         } else {
                             preserved += 1
                         }
                     }
-                    UserSyncState.LOCAL_ONLY,
                     UserSyncState.PENDING_CREATE,
                     UserSyncState.PENDING_DELETE,
+                    -> {
+                        requirePendingOperations(
+                            database,
+                            SyncEntityType.BUDGET,
+                            "$bookKey|${remote.categoryCode}",
+                            bookKey,
+                            local.syncState,
+                        )
+                        preserved += 1
+                    }
+                    UserSyncState.LOCAL_ONLY,
                     UserSyncState.CONFLICT,
                     -> preserved += 1
                 }
@@ -248,16 +313,24 @@ internal class SnapshotMerger(
                     deleted += 1
                 }
                 UserSyncState.PENDING_UPDATE -> {
-                    val operation = requireSingleOperation(database, SyncEntityType.BUDGET, local.categoryCode, bookKey)
+                    val operation = requirePendingOperations(
+                        database,
+                        SyncEntityType.BUDGET,
+                        "$bookKey|${local.categoryCode}",
+                        bookKey,
+                        local.syncState,
+                    ).first()
                     persistConflict(database, local, operation, ConflictType.REMOTE_DELETED, null)
                     conflicts += 1
                 }
                 UserSyncState.PENDING_DELETE -> {
                     val entityLocalId = "$bookKey|${local.categoryCode}"
-                    val operation = database.syncOperations().findForEntity(
+                    val operation = requirePendingOperations(
+                        database,
                         SyncEntityType.BUDGET,
                         entityLocalId,
                         bookKey,
+                        local.syncState,
                     ).singleOrNull()
                     val targetMatches = operation != null && runCatching {
                         DeleteTarget.parseBudget(
@@ -295,8 +368,17 @@ internal class SnapshotMerger(
                         preserved += 1
                     }
                 }
+                UserSyncState.PENDING_CREATE -> {
+                    requirePendingOperations(
+                        database,
+                        SyncEntityType.BUDGET,
+                        "$bookKey|${local.categoryCode}",
+                        bookKey,
+                        local.syncState,
+                    )
+                    preserved += 1
+                }
                 UserSyncState.LOCAL_ONLY,
-                UserSyncState.PENDING_CREATE,
                 UserSyncState.CONFLICT,
                 -> preserved += 1
             }
@@ -304,14 +386,114 @@ internal class SnapshotMerger(
         return MergeSummary(inserted, updated, deleted, preserved, conflicts)
     }
 
-    private suspend fun requireSingleOperation(
+    private suspend fun requirePendingOperations(
         database: UserDatabase,
         entityType: SyncEntityType,
         entityLocalId: String,
         bookKey: String,
-    ): SyncOperationEntity {
+        localState: UserSyncState,
+    ): List<SyncOperationEntity> {
         val operations = database.syncOperations().findForEntity(entityType, entityLocalId, bookKey)
-        return operations.singleOrNull() ?: throw IllegalStateException("OUTBOX_STATE_MISMATCH")
+        check(operations.size in 1..2) { "OUTBOX_STATE_MISMATCH" }
+        operations.forEach { operation ->
+            check(
+                operation.entityType == entityType &&
+                    operation.entityLocalId == entityLocalId &&
+                    operation.bookKey == bookKey &&
+                    operation.sequence > 0L,
+            ) { "OUTBOX_STATE_MISMATCH" }
+        }
+        operations.zipWithNext().forEach { (predecessor, successor) ->
+            check(predecessor.sequence < successor.sequence) { "OUTBOX_STATE_MISMATCH" }
+        }
+        val head = operations.first()
+        check(
+            (head.attemptState == SyncAttemptState.NEVER_ATTEMPTED && head.status == SyncOperationStatus.PENDING) ||
+                (head.attemptState == SyncAttemptState.MAY_HAVE_BEEN_SENT &&
+                    head.status in setOf(SyncOperationStatus.PENDING, SyncOperationStatus.RETRYABLE_FAILURE)),
+        ) { "OUTBOX_STATE_MISMATCH" }
+        check(
+            (head.operationType == SyncOperationType.CREATE && head.expectedVersion == 0L) ||
+                (head.operationType != SyncOperationType.CREATE && head.expectedVersion > 0L),
+        ) { "OUTBOX_STATE_MISMATCH" }
+        if (operations.size == 1) {
+            check(
+                when (localState) {
+                    UserSyncState.PENDING_CREATE -> head.operationType == SyncOperationType.CREATE
+                    UserSyncState.PENDING_UPDATE -> head.operationType == SyncOperationType.UPDATE
+                    UserSyncState.PENDING_DELETE -> head.operationType == SyncOperationType.DELETE
+                    else -> false
+                },
+            ) { "OUTBOX_STATE_MISMATCH" }
+            return operations
+        }
+
+        val successor = operations.last()
+        check(
+            head.attemptState == SyncAttemptState.MAY_HAVE_BEEN_SENT &&
+                head.status in setOf(SyncOperationStatus.PENDING, SyncOperationStatus.RETRYABLE_FAILURE) &&
+                successor.attemptState == SyncAttemptState.NEVER_ATTEMPTED &&
+                successor.status == SyncOperationStatus.PENDING &&
+                successor.expectedVersion == head.expectedVersion &&
+                when (localState) {
+                    UserSyncState.PENDING_CREATE ->
+                        head.operationType == SyncOperationType.CREATE && successor.operationType == SyncOperationType.UPDATE
+                    UserSyncState.PENDING_UPDATE ->
+                        head.operationType == SyncOperationType.UPDATE && successor.operationType == SyncOperationType.UPDATE
+                    UserSyncState.PENDING_DELETE ->
+                        head.operationType in setOf(SyncOperationType.CREATE, SyncOperationType.UPDATE) &&
+                            successor.operationType == SyncOperationType.DELETE
+                    else -> false
+                },
+        ) { "OUTBOX_STATE_MISMATCH" }
+        return operations
+    }
+
+    private fun SyncOperationEntity.matchesOwnAcknowledgedUpdate(
+        remote: ValidatedTransactionSnapshotItem,
+    ): Boolean {
+        if (
+            operationType != SyncOperationType.UPDATE ||
+            attemptState != SyncAttemptState.MAY_HAVE_BEEN_SENT ||
+            status !in setOf(SyncOperationStatus.PENDING, SyncOperationStatus.RETRYABLE_FAILURE) ||
+            knownRemoteId != remote.remoteId ||
+            mutationId != remote.lastMutationId ||
+            expectedVersion <= 0L ||
+            remote.version != nextVersion(expectedVersion)
+        ) return false
+        val target = runCatching { TransactionTarget.parse(normalizedTargetState) }.getOrNull() ?: return false
+        return target.bookKey == bookKey &&
+            target.amountCents == remote.amountCents &&
+            target.categoryCode == remote.categoryCode &&
+            target.type == remote.categoryType &&
+            target.remark == remote.remark &&
+            target.merchant == remote.merchant &&
+            target.date == remote.occurredAt
+    }
+
+    private fun SyncOperationEntity.matchesOwnAcknowledgedUpdate(
+        remote: ValidatedBudgetSnapshotItem,
+    ): Boolean {
+        if (
+            operationType != SyncOperationType.UPDATE ||
+            attemptState != SyncAttemptState.MAY_HAVE_BEEN_SENT ||
+            status !in setOf(SyncOperationStatus.PENDING, SyncOperationStatus.RETRYABLE_FAILURE) ||
+            knownRemoteId != null ||
+            categoryCode != remote.categoryCode ||
+            mutationId != remote.lastMutationId ||
+            expectedVersion <= 0L ||
+            remote.version != nextVersion(expectedVersion)
+        ) return false
+        val target = runCatching { BudgetTarget.parse(normalizedTargetState) }.getOrNull() ?: return false
+        return target.bookKey == bookKey &&
+            target.categoryCode == remote.categoryCode &&
+            target.limitCents == remote.limitCents
+    }
+
+    private fun nextVersion(version: Long): Long? = try {
+        Math.addExact(version, 1L)
+    } catch (_: ArithmeticException) {
+        null
     }
 
     private suspend fun persistConflict(
@@ -433,8 +615,7 @@ private fun ValidatedBudgetSnapshotItem.toEntity(bookKey: String) = BudgetEntity
     syncState = UserSyncState.SYNCED,
 )
 
-private fun BudgetEntity.sameContent(remote: ValidatedBudgetSnapshotItem): Boolean =
+private fun BudgetEntity.sameVersionedContent(remote: ValidatedBudgetSnapshotItem): Boolean =
     categoryCode == remote.categoryCode &&
         limitCents == remote.limitCents &&
-        spentCents == remote.spentCents &&
         lastMutationId == remote.lastMutationId

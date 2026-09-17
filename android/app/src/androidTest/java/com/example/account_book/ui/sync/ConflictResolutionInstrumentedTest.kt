@@ -9,6 +9,8 @@ import com.example.account_book.data.user.SyncAttemptState
 import com.example.account_book.data.user.SyncEntityType
 import com.example.account_book.data.user.SyncOperationStatus
 import com.example.account_book.data.user.SyncOperationType
+import com.example.account_book.data.user.TransactionLocalDataSource
+import com.example.account_book.data.user.TransactionWriteObserver
 import com.example.account_book.data.user.UserDatabase
 import com.example.account_book.data.user.UserDatabaseInstrumentationRuntime
 import com.example.account_book.data.user.UserDatabaseManager
@@ -130,6 +132,135 @@ class ConflictResolutionInstrumentedTest {
         assertEquals(UserSyncState.SYNCED, local.syncState)
         assertEquals(emptyList<SyncOperationEntity>(), database().syncOperations().findAllBySequence())
         assertNull(database().conflicts().findById(fixture.conflictId))
+    }
+
+    @Test
+    fun conflictWithQueuedEditKeepLocalUploadsLatestIntent() = runBlocking {
+        val oldTarget = change(12_345L, "local-old")
+        val fixture = seedTransactionConflict(NormalizedTransactionTarget.update(oldTarget), serverVersion = 3L)
+        val latest = change(22_222L, "local-latest")
+        localWriter().update(database(), LOCAL_TRANSACTION, 3L, latest)
+        val queued = database().syncOperations().findAllBySequence()
+        assertEquals(listOf(OLD_OPERATION, SUCCESSOR_OPERATION), queued.map { it.operationId })
+
+        val readApi = FakeApi(transaction = Response.success(transactionResponse(version = 9L, amount = 99_000L)))
+        assertSame(
+            ConflictResolutionResult.Completed,
+            repository(readApi).resolve(fixture.conflictId, ConflictResolutionAction.KEEP_LOCAL_AND_RETRY),
+        )
+
+        val retry = database().syncOperations().findAllBySequence().single()
+        assertEquals(SyncOperationType.UPDATE, retry.operationType)
+        assertEquals(NormalizedTransactionTarget.update(latest), retry.normalizedTargetState)
+        assertEquals(9L, retry.expectedVersion)
+        assertEquals(NEW_MUTATION, retry.mutationId)
+        assertNotEquals(OLD_MUTATION, retry.mutationId)
+        assertNotEquals(SUCCESSOR_MUTATION, retry.mutationId)
+        val pushApi = FakeApi(
+            updateTransaction = Response.success(
+                transactionResponse(
+                    version = 10L,
+                    amount = 22_222L,
+                    remark = "local-latest",
+                    mutationId = NEW_MUTATION,
+                ),
+            ),
+        )
+        val result = push(pushApi)
+
+        assertEquals(1, result.completed)
+        assertEquals(1, pushApi.updateCalls)
+        assertEquals(22_222L, pushApi.lastUpdateRequest?.amountCents)
+        assertEquals(9L, pushApi.lastUpdateRequest?.expectedVersion)
+        assertEquals(NEW_MUTATION, pushApi.lastUpdateRequest?.mutationId)
+        assertEquals(emptyList<SyncOperationEntity>(), database().syncOperations().findAllBySequence())
+        val local = requireNotNull(database().transactions().findByLocalId(LOCAL_TRANSACTION))
+        assertEquals(22_222L, local.amountCents)
+        assertEquals(UserSyncState.SYNCED, local.syncState)
+    }
+
+    @Test
+    fun conflictWithQueuedDeleteKeepLocalExecutesLatestDelete() = runBlocking {
+        val fixture = seedTransactionConflict(
+            NormalizedTransactionTarget.update(change(12_345L, "local-old")),
+            serverVersion = 3L,
+        )
+        localWriter().delete(database(), LOCAL_TRANSACTION, 3L)
+        assertEquals(UserSyncState.PENDING_DELETE, database().transactions().findByLocalId(LOCAL_TRANSACTION)?.syncState)
+
+        assertSame(
+            ConflictResolutionResult.Completed,
+            repository(FakeApi(transaction = Response.success(transactionResponse(version = 9L, amount = 99_000L))))
+                .resolve(fixture.conflictId, ConflictResolutionAction.KEEP_LOCAL_AND_RETRY),
+        )
+
+        val retry = database().syncOperations().findAllBySequence().single()
+        assertEquals(SyncOperationType.DELETE, retry.operationType)
+        assertEquals(41L, retry.knownRemoteId)
+        assertEquals(9L, retry.expectedVersion)
+        assertTrue(retry.deleteWasConfirmedSynced)
+        assertEquals(41L, retry.deleteRemoteIdEvidence)
+        assertEquals(NEW_MUTATION, retry.mutationId)
+        val pushApi = FakeApi(deleteTransaction = Response.success(Unit))
+        val result = push(pushApi)
+
+        assertEquals(1, result.completed)
+        assertEquals(1, pushApi.deleteCalls)
+        assertEquals(0, pushApi.updateCalls)
+        assertEquals(41L, pushApi.lastDeleteRemoteId)
+        assertEquals(9L, pushApi.lastDeleteExpectedVersion)
+        assertEquals(NEW_MUTATION, pushApi.lastDeleteMutationId)
+        assertNull(database().transactions().findByLocalId(LOCAL_TRANSACTION))
+        assertEquals(emptyList<SyncOperationEntity>(), database().syncOperations().findAllBySequence())
+    }
+
+    @Test
+    fun acceptServerRejectsStaleChoiceThenDiscardsCapturedEntityQueue() = runBlocking {
+        val fixture = seedTransactionConflict(
+            NormalizedTransactionTarget.update(change(12_345L, "local-old")),
+            serverVersion = 3L,
+        )
+        localWriter().update(database(), LOCAL_TRANSACTION, 3L, change(22_222L, "queued"))
+        val staleApi = FakeApi(
+            transaction = Response.success(transactionResponse(version = 10L, amount = 88_000L)),
+            transactionHook = {
+                localWriter(failIfUuidNeeded = true).update(
+                    database(),
+                    LOCAL_TRANSACTION,
+                    3L,
+                    change(33_333L, "newer-during-choice"),
+                )
+            },
+        )
+
+        assertSame(
+            ConflictResolutionResult.Failed,
+            repository(staleApi).resolve(fixture.conflictId, ConflictResolutionAction.ACCEPT_SERVER),
+        )
+        assertNotNull(database().conflicts().findById(fixture.conflictId))
+        assertEquals(2, database().syncOperations().findAllBySequence().size)
+        assertEquals(33_333L, database().transactions().findByLocalId(LOCAL_TRANSACTION)?.amountCents)
+
+        val remote = FakeApi(transaction = Response.success(transactionResponse(version = 10L, amount = 88_000L)))
+        assertSame(
+            ConflictResolutionResult.Failed,
+            repository(remote, ConflictResolutionObserver { error("CONTROLLED_FAILURE") })
+                .resolve(fixture.conflictId, ConflictResolutionAction.ACCEPT_SERVER),
+        )
+        assertNotNull(database().conflicts().findById(fixture.conflictId))
+        assertEquals(2, database().syncOperations().findAllBySequence().size)
+        assertEquals(33_333L, database().transactions().findByLocalId(LOCAL_TRANSACTION)?.amountCents)
+
+        assertSame(
+            ConflictResolutionResult.Completed,
+            repository(remote).resolve(fixture.conflictId, ConflictResolutionAction.ACCEPT_SERVER),
+        )
+        val accepted = requireNotNull(database().transactions().findByLocalId(LOCAL_TRANSACTION))
+        assertEquals(88_000L, accepted.amountCents)
+        assertEquals(10L, accepted.serverVersion)
+        assertEquals(UserSyncState.SYNCED, accepted.syncState)
+        assertNull(database().conflicts().findById(fixture.conflictId))
+        assertEquals(emptyList<SyncOperationEntity>(), database().syncOperations().findAllBySequence())
     }
 
     @Test
@@ -292,11 +423,12 @@ class ConflictResolutionInstrumentedTest {
     }
 
     private suspend fun seedTransactionConflict(
-        normalizedTargetState: String = "controlled-local-target",
+        normalizedTargetState: String = NormalizedTransactionTarget.update(change(12_345L, "local")),
+        serverVersion: Long = 3L,
     ): Fixture {
         val entity = TransactionEntity(
             LOCAL_TRANSACTION, 41L, PERSONAL, CLIENT_ID, 12_345L, CATEGORY, CategoryType.EXPENSE,
-            "local", null, LocalDate.of(2026, 8, 27).toEpochDay(), 1L, 4L, OLD_MUTATION, UserSyncState.CONFLICT,
+            "local", null, LocalDate.of(2026, 8, 27).toEpochDay(), 1L, serverVersion, OLD_MUTATION, UserSyncState.CONFLICT,
         )
         database().transactions().insert(entity)
         return seedOperationAndConflict(
@@ -315,7 +447,7 @@ class ConflictResolutionInstrumentedTest {
             "$PERSONAL|$CATEGORY",
             null,
             CATEGORY,
-            "controlled-local-target",
+            com.example.account_book.sync.NormalizedBudgetTarget.state(PERSONAL, CATEGORY, 50_000L),
         )
     }
 
@@ -343,9 +475,14 @@ class ConflictResolutionInstrumentedTest {
         return Fixture(CONFLICT_ID, OLD_OPERATION)
     }
 
-    private fun transactionResponse(version: Long, amount: Long) = TransactionResponseDto(
-        41L, PERSONAL, CLIENT_ID, amount, CATEGORY, "Food", "EXPENSE", "server", null,
-        "2026-08-27", "2026-08-27T00:00:00Z", version, UUID.fromString("00000000-0000-4000-8000-000000000966"),
+    private fun transactionResponse(
+        version: Long,
+        amount: Long,
+        remark: String = "server",
+        mutationId: UUID = UUID.fromString("00000000-0000-4000-8000-000000000966"),
+    ) = TransactionResponseDto(
+        41L, PERSONAL, CLIENT_ID, amount, CATEGORY, "Food", "EXPENSE", remark, null,
+        "2026-08-27", "2026-08-27T00:00:00Z", version, mutationId,
     )
 
     private fun budgetResponse(version: Long, limit: Long) = BudgetResponseDto(
@@ -353,6 +490,35 @@ class ConflictResolutionInstrumentedTest {
     )
 
     private fun database(): UserDatabase = requireNotNull(component).databaseHandle().database()
+    private fun change(amount: Long, remark: String) = TransactionChange(
+        amount = MoneyCents.fromCents(amount),
+        categoryCode = CATEGORY,
+        type = CategoryType.EXPENSE,
+        remark = remark,
+        merchant = null,
+        occurredOn = LocalDate.of(2026, 8, 27),
+    )
+
+    private fun localWriter(failIfUuidNeeded: Boolean = false): TransactionLocalDataSource {
+        val ids = ArrayDeque(listOf(SUCCESSOR_OPERATION, SUCCESSOR_MUTATION))
+        return TransactionLocalDataSource(
+            uuidFactory = {
+                if (failIfUuidNeeded) error("UNEXPECTED_OUTBOX_APPEND")
+                ids.removeFirst()
+            },
+            observer = TransactionWriteObserver.NONE,
+        )
+    }
+
+    private suspend fun push(api: BusinessApi) = PushEngine(
+        requireNotNull(component),
+        api,
+        OutboxDispatcher(requireNotNull(component), RetryPolicy(1L, 10L, 0) { 500 }),
+        repository(api),
+        { USER_A },
+        currentAuthentication = { authentication },
+    ).pushAvailable()
+
     private fun resources() = context.getDatabasePath("probe").parentFile?.listFiles().orEmpty()
         .filter { it.name.startsWith(UserDatabaseInstrumentationRuntime.TEST_DATABASE_PREFIX) }.map(File::getName).sorted()
     private fun aliases(): List<String> {
@@ -368,17 +534,34 @@ class ConflictResolutionInstrumentedTest {
         private val transaction: Response<TransactionResponseDto> = error(500),
         private val budgets: Response<List<BudgetResponseDto>> = error(500),
         private val updateTransaction: Response<TransactionResponseDto> = error(500),
-        private val transactionHook: () -> Unit = {},
+        private val deleteTransaction: Response<Unit> = error(500),
+        private val transactionHook: suspend () -> Unit = {},
     ) : BusinessApi {
         var transactionCalls = 0
+        var updateCalls = 0
+        var deleteCalls = 0
+        var lastUpdateRequest: UpdateTransactionRequestDto? = null
+        var lastDeleteRemoteId: Long? = null
+        var lastDeleteMutationId: UUID? = null
+        var lastDeleteExpectedVersion: Long? = null
         override suspend fun getTransaction(id: Long): Response<TransactionResponseDto> {
             transactionCalls += 1; transactionHook(); return transaction
         }
         override suspend fun getBudgets(): Response<List<BudgetResponseDto>> = budgets
         override suspend fun getTransactions(): Response<List<TransactionResponseDto>> = error(500)
         override suspend fun createTransaction(request: CreateTransactionRequestDto): Response<TransactionResponseDto> = error(500)
-        override suspend fun updateTransaction(id: Long, request: UpdateTransactionRequestDto): Response<TransactionResponseDto> = updateTransaction
-        override suspend fun deleteTransaction(id: Long, bookKey: String, mutationId: UUID, expectedVersion: Long): Response<Unit> = error(500)
+        override suspend fun updateTransaction(id: Long, request: UpdateTransactionRequestDto): Response<TransactionResponseDto> {
+            updateCalls += 1
+            lastUpdateRequest = request
+            return updateTransaction
+        }
+        override suspend fun deleteTransaction(id: Long, bookKey: String, mutationId: UUID, expectedVersion: Long): Response<Unit> {
+            deleteCalls += 1
+            lastDeleteRemoteId = id
+            lastDeleteMutationId = mutationId
+            lastDeleteExpectedVersion = expectedVersion
+            return deleteTransaction
+        }
         override suspend fun setBudget(request: SetBudgetRequestDto): Response<BudgetResponseDto> = error(500)
         override suspend fun deleteBudget(categoryCode: String, bookKey: String, mutationId: UUID, expectedVersion: Long): Response<BudgetDeleteResponseDto> = error(500)
         override suspend fun getCategories(): Response<List<CategoryResponseDto>> = error(500)
@@ -399,6 +582,8 @@ class ConflictResolutionInstrumentedTest {
         val OLD_MUTATION: UUID = UUID.fromString("00000000-0000-4000-8000-000000000958")
         val NEW_OPERATION: UUID = UUID.fromString("00000000-0000-4000-8000-000000000959")
         val NEW_MUTATION: UUID = UUID.fromString("00000000-0000-4000-8000-000000000960")
+        val SUCCESSOR_OPERATION: UUID = UUID.fromString("00000000-0000-4000-8000-000000000968")
+        val SUCCESSOR_MUTATION: UUID = UUID.fromString("00000000-0000-4000-8000-000000000969")
     }
 }
 

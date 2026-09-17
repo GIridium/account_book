@@ -27,13 +27,13 @@ internal fun SyncStatusHost(state: SyncUiState, onOpenIssues: () -> Unit) {
                 Text("正在更新数据")
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            SyncUiState.PartialFailure -> {
-                Text("部分数据暂时无法更新")
-                TextButton(onClick = onOpenIssues) { Text("查看数据更新问题") }
+            is SyncUiState.PartialFailure -> {
+                Text(if (state.hasPersistentIssue) "部分数据暂时无法更新" else "部分数据暂时无法更新，请稍后重试")
+                if (state.hasPersistentIssue) TextButton(onClick = onOpenIssues) { Text("查看数据更新问题") }
             }
-            SyncUiState.Failed -> {
-                Text("数据更新失败，请重试")
-                TextButton(onClick = onOpenIssues) { Text("查看数据更新问题") }
+            is SyncUiState.Failed -> {
+                Text(if (state.hasPersistentIssue) "数据更新失败，请重试" else "数据暂时无法更新，请稍后重试")
+                if (state.hasPersistentIssue) TextButton(onClick = onOpenIssues) { Text("查看数据更新问题") }
             }
             is SyncUiState.Conflict -> {
                 Text("有 ${state.count} 项需要处理")

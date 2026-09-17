@@ -5,6 +5,7 @@ internal enum class SyncTrigger {
     FOREGROUND,
     NETWORK_RECOVERED,
     LOCAL_WRITE,
+    MANUAL_REFRESH,
 }
 
 internal class PushBatchResult(
@@ -12,6 +13,8 @@ internal class PushBatchResult(
     val conflicts: Int,
     val retryableFailures: Int,
     val permanentFailures: Int,
+    val failureCategories: Set<String> = emptySet(),
+    val categoryState: com.example.account_book.data.user.CategoryRefreshState? = null,
 ) {
     init {
         require(completed >= 0 && conflicts >= 0 && retryableFailures >= 0 && permanentFailures >= 0) {
