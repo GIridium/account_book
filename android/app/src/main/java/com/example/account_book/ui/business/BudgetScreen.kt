@@ -14,6 +14,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.account_book.ui.theme.CategoryLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -59,7 +60,7 @@ internal fun BudgetScreen(
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(state.categoryName(budget.categoryCode))
+                        CategoryLabel(budget.categoryCode, state.categoryName(budget.categoryCode))
                         Text("¥${ProductBookPresentation.formatSignedCents(budget.spentCents)} / ¥${BudgetCents.format(budget.limitCents)}")
                     }
                     if (!expenseBudget) Text("历史非支出预算，不计入支出预算汇总；可主动删除")

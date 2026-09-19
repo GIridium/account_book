@@ -4,13 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.account_book.data.user.CategoryRefreshState
-import com.example.account_book.data.user.UserSyncState
 import com.example.account_book.di.PersonalBookRuntime
 import com.example.account_book.domain.budget.BudgetChange
 import com.example.account_book.domain.budget.BudgetDraft
 import com.example.account_book.domain.transaction.NewTransaction
 import com.example.account_book.domain.transaction.Transaction
-import com.example.account_book.domain.transaction.TransactionChange
 import com.example.account_book.ui.business.BusinessUiState
 import com.example.account_book.sync.SyncTrigger
 import kotlinx.coroutines.CancellationException
@@ -81,16 +79,22 @@ internal class MainViewModel(private val runtime: PersonalBookRuntime) : ViewMod
             }
         }
     }
-    fun addTransaction(value: NewTransaction) = submit { runtime.transactions.create(value); localWrite(); reload(state.value.categoryState, "保存成功") }
-    fun updateTransaction(captured: Transaction, value: NewTransaction) = submit {
-        runtime.transactions.update(
-            captured.localId,
-            expectedVersionForCapturedCreateConfirmation(captured),
-            TransactionChange(value.bookKey, value.amount, value.categoryCode, value.type, value.remark, value.merchant, value.occurredOn),
-        )
-        localWrite()
-        reload(state.value.categoryState, "保存成功")
-    }
+    private val transactionForm = TransactionFormSubmission(
+        scope = viewModelScope,
+        isSubmitting = { mutable.value.submitting },
+        setSubmitting = { mutable.value = copy(submitting = it) },
+        persist = { captured, value ->
+            operationMutex.withLock {
+                persistTransactionForm(captured, value, runtime.transactions::create, runtime.transactions::find, runtime.transactions::update)
+            }
+        },
+        reload = { operationMutex.withLock { reload(state.value.categoryState, null, submitting = true) } },
+        localWrite = ::localWrite,
+        notice = { mutable.value = copy(notice = it) },
+    )
+    fun clearNotice() { mutable.value = copy(notice = null) }
+    fun addTransaction(value: NewTransaction, onSaved: () -> Unit = {}) = transactionForm.save(null, value, onSaved)
+    fun updateTransaction(captured: Transaction, value: NewTransaction, onSaved: () -> Unit = {}) = transactionForm.save(captured, value, onSaved)
     fun deleteTransaction(id: java.util.UUID, version: Long) = submit { runtime.transactions.delete(id, version); localWrite(); reload(state.value.categoryState, "已删除") }
     fun saveBudget(categoryCode: String, cents: Long, version: Long?) = submit {
         if (version == null) runtime.budgets.create(BudgetDraft(categoryCode = categoryCode, limitCents = cents))
@@ -107,26 +111,6 @@ internal class MainViewModel(private val runtime: PersonalBookRuntime) : ViewMod
     fun refreshBudgetMonth() {
         if (state.value.budgetMonth != runtime.budgets.currentMonth()) reloadFromCurrentUserRoom()
     }
-    private suspend fun expectedVersionForCapturedCreateConfirmation(captured: Transaction): Long {
-        val current = runtime.transactions.find(captured.localId) ?: return captured.serverVersion
-        return if (
-            captured.remoteId == null &&
-            captured.serverVersion == 0L &&
-            captured.syncState == UserSyncState.PENDING_CREATE &&
-            current.remoteId != null &&
-            current.serverVersion == 1L &&
-            current.syncState == UserSyncState.SYNCED &&
-            current.sameBusinessContentAs(captured)
-        ) {
-            current.serverVersion
-        } else {
-            captured.serverVersion
-        }
-    }
-    private fun Transaction.sameBusinessContentAs(other: Transaction): Boolean =
-        bookKey == other.bookKey && clientTransactionId == other.clientTransactionId && amount == other.amount &&
-            categoryCode == other.categoryCode && type == other.type && remark == other.remark && merchant == other.merchant &&
-            occurredOn == other.occurredOn
     private fun submit(clearNotice: Boolean = true, block: suspend () -> Unit) {
         if (mutable.value.submitting) return
         mutable.value = copy(submitting = true, notice = if (clearNotice) null else mutable.value.notice)

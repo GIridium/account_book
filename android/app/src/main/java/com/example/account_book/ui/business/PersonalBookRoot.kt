@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,11 +84,31 @@ internal fun PersonalBookRoot(
     var destination by remember { mutableStateOf(ProductDestination.HOME) }
     var showIssues by remember { mutableStateOf(false) }
     var showSecurity by remember { mutableStateOf(false) }
+    var showBudget by remember { mutableStateOf(false) }
+    var showBookManagement by remember { mutableStateOf(false) }
     var addTransaction by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
+    var showBookTransactions by remember { mutableStateOf(false) }
+    var bookFilter by remember { mutableStateOf(BookFilter.ALL) }
     var addBudget by remember { mutableStateOf(false) }
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
 
+    val openPersonalTransactions = {
+        destination = ProductDestination.TRANSACTIONS
+        showBookTransactions = true
+        showBookManagement = false
+    }
+    val transactionSaved = {
+        addTransaction = false
+        editingTransaction = null
+        openPersonalTransactions()
+    }
+    LaunchedEffect(state.notice, addTransaction, editingTransaction) {
+        val notice = state.notice
+        if (!addTransaction && editingTransaction == null && notice?.startsWith("已保存到本机") == true) {
+            try { snackbar.showSnackbar(notice) } finally { model.clearNotice() }
+        }
+    }
     LaunchedEffect(model) { model.start() }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(model, lifecycleOwner, destination) {
@@ -136,24 +157,39 @@ internal fun PersonalBookRoot(
         return
     }
 
+    androidx.activity.compose.BackHandler(enabled = showBudget && destination == ProductDestination.PROFILE) { showBudget = false }
+    androidx.activity.compose.BackHandler(enabled = showBookManagement && destination == ProductDestination.PROFILE) { showBookManagement = false }
+    androidx.activity.compose.BackHandler(enabled = showBookTransactions && !addTransaction && editingTransaction == null && destination == ProductDestination.TRANSACTIONS) { showBookTransactions = false }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            Text(
+            if (!addTransaction && editingTransaction == null) Text(
                 destination.label,
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
             )
         },
-        bottomBar = { ProductNavigationBar(destination) { destination = it; showSecurity = false } },
+        bottomBar = { ProductNavigationBar(destination) { if (!state.submitting) { destination = it; showSecurity = false; showBudget = false; showBookManagement = false; addTransaction = false; editingTransaction = null } } },
+        floatingActionButtonPosition = androidx.compose.material3.FabPosition.End,
+        floatingActionButton = {
+            if (!addTransaction && editingTransaction == null && (destination == ProductDestination.HOME || destination == ProductDestination.TRANSACTIONS)) {
+                HomeAddButton(state.canWrite && !state.submitting) { addTransaction = true }
+            }
+        },
     ) { padding ->
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(padding)) {
         val page: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize().then(
-            if (destination == ProductDestination.HOME || (destination == ProductDestination.PROFILE && !showSecurity))
+            if (addTransaction || editingTransaction != null) Modifier.clearAndSetSemantics {} else Modifier,
+        ).then(
+            if (destination == ProductDestination.HOME)
                 Modifier.verticalScroll(rememberScrollState()) else Modifier,
+        ).then(
+            if (destination == ProductDestination.HOME) Modifier.padding(bottom = 88.dp) else Modifier,
         ).padding(horizontal = 16.dp)) {
             authUiState.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            state.notice?.takeUnless { it.startsWith("已保存到本机") }?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             when (state.categoryState) {
                 CategoryRefreshState.UNAVAILABLE -> Text("分类暂不可用；可以查看已有数据，请稍后重试")
                 else -> Unit
@@ -161,23 +197,37 @@ internal fun PersonalBookRoot(
             when (destination) {
                 ProductDestination.HOME -> {
                     SyncStatusHost(syncState, onOpenIssues = { showIssues = true })
-                    HomeScreen(state) { addTransaction = true }
+                    HomeScreen(state, onOpenTransactions = openPersonalTransactions)
                 }
-                ProductDestination.TRANSACTIONS -> TransactionScreen(
-                    state,
-                    onAdd = { addTransaction = true },
-                    onEdit = { editingTransaction = it },
-                    onDelete = { model.deleteTransaction(it.localId, it.serverVersion) },
-                    onRetryCategories = model::retryCategories,
-                )
-                ProductDestination.BUDGETS -> BudgetScreen(
-                    state,
-                    onAdd = { addBudget = true },
-                    onEdit = { editingBudget = it },
-                    onDelete = { model.deleteBudget(it.categoryCode, it.serverVersion) },
-                    onRetryCategories = model::retryCategories,
-                )
-                ProductDestination.PROFILE -> if (showSecurity) {
+                ProductDestination.TRANSACTIONS -> if (showBookTransactions) {
+                    androidx.compose.material3.TextButton(onClick = { showBookTransactions = false }) { Text("返回账本") }
+                    TransactionScreen(
+                        state,
+                        onAdd = { addTransaction = true },
+                        onEdit = { editingTransaction = it },
+                        onDelete = { model.deleteTransaction(it.localId, it.serverVersion) },
+                        onRetryCategories = model::retryCategories,
+                        title = "日常账本",
+                    )
+                } else {
+                    BookScreen(state.transactions, bookFilter, { bookFilter = it }, openPersonalTransactions)
+                }
+                ProductDestination.AI -> {
+                    Text("AI 财务助手", style = MaterialTheme.typography.headlineSmall)
+                    Text("暂未开放", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ProductDestination.BUDGETS -> StatisticsScreen(state)
+                ProductDestination.PROFILE -> if (showBudget) {
+                    BudgetScreen(
+                        state,
+                        onAdd = { addBudget = true },
+                        onEdit = { editingBudget = it },
+                        onDelete = { model.deleteBudget(it.categoryCode, it.serverVersion) },
+                        onRetryCategories = model::retryCategories,
+                    )
+                } else if (showBookManagement) {
+                    BookScreen(state.transactions, bookFilter, { bookFilter = it }, openPersonalTransactions)
+                } else if (showSecurity) {
                     AccountSecurityScreen(
                         state = authUiState,
                         onLogoutAll = authViewModel?.let { it::logoutAllDevices } ?: onLogout,
@@ -191,6 +241,8 @@ internal fun PersonalBookRoot(
                     ProfileScreen(
                         state = authUiState,
                         onOpenSecurity = { showSecurity = true },
+                        onOpenBudget = { showBudget = true },
+                        onOpenBookManagement = { showBookManagement = true },
                         onOpenIssues = { showIssues = true },
                         onShowLogout = authViewModel?.let { it::showOnlineLogout } ?: onLogout,
                         onCurrentDeviceLogout = authViewModel?.let { it::logoutCurrentDevice } ?: onLogout,
@@ -203,8 +255,8 @@ internal fun PersonalBookRoot(
             }
         }
         }
-        if (showSecurity) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(padding)) { page() }
+        if (showSecurity || destination == ProductDestination.AI) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) { page() }
         } else {
             PullToRefreshBox(
                 isRefreshing = refreshing,
@@ -215,17 +267,18 @@ internal fun PersonalBookRoot(
                         if (refreshAccount) authViewModel?.refreshAccountSummary(runtime.canonicalOwner)
                     }
                 },
-                modifier = Modifier.fillMaxSize().padding(padding).testTag("main-pull-refresh")
+                modifier = Modifier.fillMaxSize().testTag("main-pull-refresh")
                     .semantics { stateDescription = if (refreshing) "正在刷新" else "刷新空闲" },
             ) { page() }
         }
-    }
 
     val activeCategories = state.categories.filter { it.isActive }
-    if (addTransaction && activeCategories.isNotEmpty()) {
+    if (addTransaction) {
         AddTransactionScreen(
             activeCategories,
-            onSave = { model.addTransaction(it); addTransaction = false },
+            onSave = { model.addTransaction(it, transactionSaved) },
+            submitting = state.submitting,
+            saveNotice = state.notice,
             onDismiss = { addTransaction = false },
         )
     }
@@ -234,12 +287,16 @@ internal fun PersonalBookRoot(
             activeCategories,
             transaction,
             onSave = {
-                model.updateTransaction(transaction, it)
-                editingTransaction = null
+                model.updateTransaction(transaction, it, transactionSaved)
             },
+            submitting = state.submitting,
+            saveNotice = state.notice,
             onDismiss = { editingTransaction = null },
         )
     }
+        }
+    }
+    val activeCategories = state.categories.filter { it.isActive }
     val expenseCategories = activeCategories.filter { it.type == CategoryType.EXPENSE }
     if (addBudget && expenseCategories.isNotEmpty()) {
         BudgetEditDialog(

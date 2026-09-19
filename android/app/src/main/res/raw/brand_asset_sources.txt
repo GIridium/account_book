@@ -1,0 +1,27 @@
+Brand assets
+book_logo.png: supplied by the user, original clipboard file codex-clipboard-97e1a2e1-dccf-41d5-b476-fc1a86ff048d.png. Copied unchanged.
+book_logo_intro.json: supplied by the user, book_yen_bottom_up_lottie.json. Copied unchanged; 1254x1254, 60fps, 300 frames. Contains embedded PNG and alpha matte / trim paths.
+The user authorized use in this application. No public redistribution license or authorship was supplied; this record does not assert one.
+Launcher derivatives: drawable-nodpi/book_launcher_foreground.png and mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_book_launcher.png derive from the same user-supplied 1254x1254 book_logo.png, not a new design. The delivery handoff records the foreground as scaled to 350x350 and centered on a 432x432 canvas; mipmap-anydpi-v26/ic_book_launcher.xml references that foreground. This provenance update does not regenerate the assets or grant additional rights.
+
+Outlined vector assets
+Source: Google material-design-icons, https://github.com/google/material-design-icons/tree/master/src
+License: Apache License 2.0; complete text in material_icons_license.txt.
+Converted official 24px outlined SVG path data to Android VectorDrawable; omitted transparent SVG bounding-box paths. Geometry is unchanged.
+Source paths: src/{group}/{name}/materialiconsoutlined/24px.svg
+ action: home, account_balance_wallet, shopping_bag, work_outline, schedule, trending_up, redeem, lock, visibility, visibility_off, verified_user, logout
+ image: receipt_long
+ social: person, sports_esports, school, emoji_events
+ maps: restaurant, directions_bus, local_hospital, category
+ places: storefront
+ communication: mail_outline
+ alert: error_outline
+ action (additional form/state vocabulary): event, check_circle_outline
+ editor: notes
+ navigation: refresh, arrow_back
+ file: cloud_off
+ notification: sync_problem
+ content: add
+Additional state icons define the approved mapping only; this batch does not change synchronization behavior.
+
+Lottie Android / Compose 6.6.0: https://github.com/airbnb/lottie-android/tree/v6.6.0, Apache License 2.0. Uses existing Compose BOM and Kotlin versions; no extended icon dependency.

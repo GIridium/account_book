@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import com.example.account_book.R
+import com.example.account_book.ui.theme.ProductIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +97,8 @@ private fun RegistrationTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        shape = MaterialTheme.shapes.small,
+        leadingIcon = { ProductIcon(if (label == "邮箱") R.drawable.ic_mail_outline else R.drawable.ic_person) },
         singleLine = true,
         enabled = enabled,
         isError = fieldError != null,

@@ -35,6 +35,20 @@ class ProductBookPresentationTest {
         assertEquals(listOf(wanted.localId), result.map { it.localId })
     }
 
+    @Test
+    fun customStartDateIncludesStartAndHasNoUpperBound() {
+        val before = transaction("00000000-0000-4000-8000-000000000121", 100, CategoryType.EXPENSE, LocalDate.of(2026, 8, 31))
+        val start = transaction("00000000-0000-4000-8000-000000000122", 100, CategoryType.EXPENSE, LocalDate.of(2026, 9, 1))
+        val future = transaction("00000000-0000-4000-8000-000000000123", 100, CategoryType.EXPENSE, LocalDate.of(2027, 1, 1))
+
+        val result = ProductBookPresentation.filterTransactions(
+            listOf(before, start, future),
+            TransactionFilter(from = LocalDate.of(2026, 9, 1), through = null),
+        )
+
+        assertEquals(listOf(future.localId, start.localId), result.map { it.localId })
+    }
+
     private fun transaction(
         id: String,
         cents: Long,

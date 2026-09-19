@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "account_book"
 include(":app")
+// UI-only verification is opt-in and shares production sources/resources directly.
+if (providers.gradleProperty("lightUiFixture").isPresent) include(":ui-fixture")

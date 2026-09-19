@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import com.example.account_book.R
+import com.example.account_book.ui.theme.ProductIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +35,8 @@ internal fun VerificationScreen(
             value = code,
             onValueChange = { code = it },
             label = { Text("验证码") },
+            shape = MaterialTheme.shapes.small,
+            leadingIcon = { ProductIcon(R.drawable.ic_verified_user) },
             singleLine = true,
             enabled = !submitting,
             modifier = Modifier.fillMaxWidth().testTag(AuthTestTags.VERIFICATION_CODE),

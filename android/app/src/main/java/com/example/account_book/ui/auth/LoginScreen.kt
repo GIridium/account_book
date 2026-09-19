@@ -1,5 +1,19 @@
 package com.example.account_book.ui.auth
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.account_book.R
+import com.example.account_book.ui.theme.ProductIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +78,8 @@ internal fun LoginScreen(
                 if (identifierError != null) identifierError = AuthInputValidation.loginIdentifier(it)
             },
             label = { Text("邮箱或用户名") },
+            shape = MaterialTheme.shapes.small,
+            leadingIcon = { ProductIcon(R.drawable.ic_person) },
             singleLine = true,
             enabled = !submitting,
             isError = identifierError != null,
@@ -71,6 +87,7 @@ internal fun LoginScreen(
                 .then(fieldErrorSemantics(identifierError))
                 .testTag(AuthTestTags.LOGIN_IDENTIFIER),
         )
+        Spacer(Modifier.height(12.dp))
         SensitivePasswordField(
             value = password,
             onValueChange = {
@@ -100,17 +117,42 @@ internal fun AuthScreenLayout(
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.Top,
         ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(20.dp))
-            notice?.let {
-                Text(it, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(12.dp))
+            BrandLogo(animate = title == "登录")
+            Spacer(Modifier.height(16.dp))
+            Text("记账本", style = MaterialTheme.typography.titleLarge)
+            Text("让每一笔，都心中有数", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(28.dp))
+            Card(
+                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        when (title) {
+                            "登录" -> "欢迎回来，继续记录你的生活"
+                            "注册账号" -> "创建账户，开启有序的记账生活"
+                            "验证邮箱" -> "输入邮件中的验证码，完成账户验证"
+                            "找回密码" -> "通过邮箱验证，设置新的登录密码"
+                            else -> "安心管理你的账户"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
+                    )
+                    notice?.let {
+                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                            Text(it, modifier = Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    content()
+                }
             }
-            content()
         }
     }
 }
@@ -125,6 +167,7 @@ internal fun SensitivePasswordField(
     error: AuthFieldError? = null,
     helperText: String? = null,
 ) {
+    var visible by remember { mutableStateOf(false) }
     FieldErrorText(error)
     OutlinedTextField(
         value = value,
@@ -133,7 +176,16 @@ internal fun SensitivePasswordField(
         singleLine = true,
         enabled = enabled,
         isError = error != null,
-        visualTransformation = PasswordVisualTransformation(),
+        shape = MaterialTheme.shapes.small,
+        leadingIcon = { ProductIcon(R.drawable.ic_lock) },
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }, enabled = enabled) {
+                ProductIcon(if (visible) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                    if (visible) "隐藏密码" else "显示密码")
+            }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth()
             .then(fieldErrorSemantics(error))
             .then(if (tag == null) Modifier else Modifier.testTag(tag)),
@@ -169,8 +221,13 @@ internal fun PrimaryAction(label: String, submitting: Boolean, onClick: () -> Un
     Button(
         onClick = onClick,
         enabled = !submitting,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = MaterialTheme.shapes.small,
     ) {
+        if (submitting) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.size(8.dp))
+        }
         Text(if (submitting) "处理中…" else label)
     }
 }

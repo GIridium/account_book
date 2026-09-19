@@ -3,11 +3,16 @@ package com.example.account_book.ui.auth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import com.example.account_book.R
+import com.example.account_book.ui.theme.ProductIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +53,8 @@ internal fun PasswordRecoveryScreen(
                 if (emailError != null) emailError = AuthInputValidation.email(it)
             },
             label = { Text("邮箱") },
+            shape = MaterialTheme.shapes.small,
+            leadingIcon = { ProductIcon(R.drawable.ic_mail_outline) },
             singleLine = true,
             enabled = !submitting,
             isError = emailError != null,
@@ -62,12 +69,13 @@ internal fun PasswordRecoveryScreen(
                 if (emailError == null) onSendCode(email)
             },
             enabled = !submitting && waitSeconds == 0L,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = MaterialTheme.shapes.small,
         ) { Text("发送验证码") }
         Spacer(Modifier.height(10.dp))
 
         FieldErrorText(codeError)
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = code,
                 onValueChange = {
@@ -75,6 +83,7 @@ internal fun PasswordRecoveryScreen(
                     if (codeError != null) codeError = AuthInputValidation.verificationCode(it)
                 },
                 label = { Text("验证码") },
+                shape = MaterialTheme.shapes.small,
                 singleLine = true,
                 enabled = !submitting,
                 isError = codeError != null,

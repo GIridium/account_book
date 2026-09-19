@@ -36,10 +36,12 @@ internal object ProductBookPresentation {
         return HomeSummary(Math.subtractExact(income, expense), income, expense, visible.take(5))
     }
 
+    fun visibleTransactions(transactions: List<Transaction>): List<Transaction> = visibleTransactionsInternal(transactions)
+
     fun filterTransactions(
         transactions: List<Transaction>,
         filter: TransactionFilter,
-    ): List<Transaction> = visibleTransactions(transactions).filter { transaction ->
+    ): List<Transaction> = visibleTransactionsInternal(transactions).filter { transaction ->
         (filter.from == null || !transaction.occurredOn.isBefore(filter.from)) &&
             (filter.through == null || !transaction.occurredOn.isAfter(filter.through)) &&
             (filter.type == null || transaction.type == filter.type) &&
@@ -64,7 +66,7 @@ internal object ProductBookPresentation {
         return (spentCents.toDouble() / limitCents.toDouble()).coerceIn(0.0, 1.0).toFloat()
     }
 
-    private fun visibleTransactions(transactions: List<Transaction>): List<Transaction> = transactions
+    private fun visibleTransactionsInternal(transactions: List<Transaction>): List<Transaction> = transactions
         .asSequence()
         .filter { SyncPresentationPolicy.entry(it.syncState) != EntrySyncPresentation.OMIT }
         .sortedWith(compareByDescending<Transaction> { it.occurredOn }.thenByDescending { it.localId })

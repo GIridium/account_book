@@ -42,6 +42,8 @@ class Bug05AccountSummaryInstrumentedTest {
         val api = ControlledProtectedAuthApi()
         val firstResponse = api.enqueue()
         val retryResponse = api.enqueue()
+        var budgetActions = 0
+        var bookActions = 0
         var securityActions = 0
         var issuesActions = 0
         var logoutActions = 0
@@ -63,6 +65,8 @@ class Bug05AccountSummaryInstrumentedTest {
                 ProfileScreen(
                     state = state,
                     onOpenSecurity = { securityActions += 1 },
+                    onOpenBudget = { budgetActions += 1 },
+                    onOpenBookManagement = { bookActions += 1 },
                     onOpenIssues = { issuesActions += 1 },
                     onShowLogout = { logoutActions += 1 },
                     onCurrentDeviceLogout = {},
@@ -75,10 +79,14 @@ class Bug05AccountSummaryInstrumentedTest {
         composeRule.waitUntil { api.requests.get() == 1 }
         composeRule.onNodeWithText("正在加载账户信息").assertIsDisplayed()
         composeRule.onAllNodesWithText("服务暂时不可用，请稍后重试。", substring = false).assertCountEquals(0)
+        composeRule.onNodeWithText("预算设置").performClick()
+        composeRule.onNodeWithText("账本管理").performClick()
         composeRule.onNodeWithText("账户与安全").performClick()
         composeRule.onNodeWithText("数据更新问题").performClick()
         composeRule.onNodeWithText("退出登录").assertIsEnabled().performClick()
         composeRule.runOnIdle {
+            assertEquals(1, budgetActions)
+            assertEquals(1, bookActions)
             assertEquals(1, securityActions)
             assertEquals(1, issuesActions)
             assertEquals(1, logoutActions)
